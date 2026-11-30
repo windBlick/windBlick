@@ -106,7 +106,7 @@ Pixel centres use origin `(0, 0)` at the top-left, x rightwards and y downwards.
 
 Set `"assume_turbines_in_frame": true` at the request root when testing photos where the supplied turbines are expected in the image. Supply the other required camera values as usual. The mode needs a usable EXIF heading and an omitted `camera.orientation.heading_deg`.
 
-If no line segment of any selected turbine intersects the raster at the EXIF heading, test offsets of +90°, −90°, and +180°. Apply an offset only when exactly one alternative places at least part of a turbine in the image. Keep the EXIF heading if the original projection already intersects the raster or the alternatives give zero or multiple matches. The check uses the same geometry as the renderer. A match establishes geometric intersection only.
+If no silhouette of any selected turbine intersects the raster at the EXIF heading, test offsets of +90°, −90°, and +180°. Apply an offset only when exactly one alternative places at least part of a turbine in the image. Keep the EXIF heading if the original projection already intersects the raster or the alternatives give zero or multiple matches. The check uses the same geometry as the renderer. A match establishes geometric intersection only.
 
 ### Camera position and orientation
 
@@ -163,7 +163,7 @@ The backend reports the v0.1 pinhole approximation. Strongly distorted images ma
 
 The frontend submits a complete normalized snapshot of each selected record. The renderer validates it but does not re-query WFS by ID, fetch a client-supplied URL, or silently replace values. This makes a rendering reproducible. It does not certify client-supplied data as authentic. Normal product use takes dimensions from the selected WFS record; the contract's explicit values do not imply free turbine placement or a new dimension-editing UI.
 
-An out-of-range or missing dimension rejects the request with a field-specific error. A missing name or turbine type is allowed. The schematic rotor faces true north with one blade pointing up. The response warns that rotor orientation and blade positions are schematic.
+An out-of-range or missing dimension rejects the request with a field-specific error. A missing name or turbine type is allowed. The schematic rotor yaws horizontally toward the camera position, with one blade pointing up. This gives a broadside view of the rotor at that viewpoint. The filled 2D silhouette uses the supplied hub height and rotor diameter. Tower and blade widths follow nominal proportions of the rotor diameter. The response identifies the schematic orientation.
 
 ## 5. NRW WFS adapter: verified source mapping
 
@@ -262,7 +262,7 @@ Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the PNG inline as b
 | `warnings` | Warning[] | Always present, possibly empty; no warning-as-success replacement for invalid required inputs. |
 | `calibration` | Object | `{ "applied": false }` in v0.1. |
 
-`TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes: `drawn` (including partial clipping), `outside_frame`, `behind_camera`. Projection coordinates can be outside image bounds; omit the projected hub if it is not projectable. Draw order is deterministic: farther turbines first, ties by request order; this is graphical layering, not terrain/building visibility analysis. For geometry crossing the camera plane, clip safely or report an explicit rendering limitation; never divide by zero or mirror geometry behind the camera.
+`TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes: `drawn` (including partial clipping), `outside_frame`, `behind_camera`. Projection coordinates can be outside image bounds; omit the projected hub if it is not projectable. Draw order is deterministic: farther turbines first, ties by request order; this is graphical layering, not terrain/building visibility analysis. Clip silhouette polygons to the near plane and image borders before perspective projection.
 
 `style` contains the effective `color_hex` (`#RRGGBB`) and `category` (`uniform`, `operating`, or `approved`). An example initial uniform style is `{"color_hex":"#2563EB","category":"uniform"}`; a future palette can reuse the submitted status field without changing the request.
 

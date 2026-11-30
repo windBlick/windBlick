@@ -7,7 +7,7 @@ from typing import Literal
 
 from PIL import Image, ImageDraw
 
-from wind_turbine_visualization.camera.projection import CameraProjection, PixelSegment
+from wind_turbine_visualization.camera.projection import CameraProjection, PixelPoint
 from wind_turbine_visualization.geo.coordinates import LocalFrame, ProjectedPosition
 from wind_turbine_visualization.rendering.turbine_geometry import (
     Point3D,
@@ -47,15 +47,16 @@ def _offset(base: Point3D, point: Point3D) -> Point3D:
     return base_east + east, base_north + north, base_up + up
 
 
-def _project_segments(
+def _project_silhouette(
     base: Point3D, geometry: TurbineGeometry, camera: CameraProjection
-) -> Iterator[tuple[PixelSegment | None, bool]]:
-    for start, end in (geometry.tower_segment(), *geometry.blade_segments()):
-        camera_start = camera.to_camera(_offset(base, start))
-        camera_end = camera.to_camera(_offset(base, end))
+) -> Iterator[tuple[tuple[PixelPoint, ...], bool]]:
+    for polygon in geometry.silhouette_polygons(
+        observer_east_m=-base[0], observer_north_m=-base[1]
+    ):
+        vertices = tuple(camera.to_camera(_offset(base, point)) for point in polygon)
         yield (
-            camera.clip_and_project_segment(camera_start, camera_end),
-            camera_start[2] > 0 or camera_end[2] > 0,
+            camera.clip_and_project_polygon(vertices),
+            any(depth > 0 for _, _, depth in vertices),
         )
 
 
@@ -65,11 +66,11 @@ def turbines_intersect_image(
     camera: CameraProjection,
     turbines: Sequence[TurbinePlacement],
 ) -> bool:
-    """Check whether any turbine segment intersects the normalized raster."""
+    """Check whether any turbine silhouette intersects the normalized raster."""
     return any(
-        pixels is not None
+        pixels
         for turbine in turbines
-        for pixels, _ in _project_segments(
+        for pixels, _ in _project_silhouette(
             local_frame.to_local(turbine.base), turbine.geometry, camera
         )
     )
@@ -85,7 +86,7 @@ def render_turbine_overlay(
     """Draw towers and three-blade rotors on a normalized image copy.
 
     Use the optical-centre frame and intrinsics for this exact raster. Apply
-    the geometry's default north-facing rotor plane and draw farther bases
+    a vertical rotor plane facing the optical centre and draw farther bases
     first, preserving input order for ties. The result omits source metadata.
     Raise ValueError if the raster size does not match the intrinsics.
     """
@@ -107,13 +108,11 @@ def render_turbine_overlay(
         hub_px = camera.project(_offset(base, geometry.hub_position))
         drawn = False
         in_front = False
-        for pixels, segment_in_front in _project_segments(base, geometry, camera):
-            in_front |= segment_in_front
-            if pixels is not None:
-                draw.line(
-                    [(round(x), round(y)) for x, y in pixels],
-                    fill=OVERLAY_COLOR_HEX,
-                    width=2,
+        for pixels, polygon_in_front in _project_silhouette(base, geometry, camera):
+            in_front |= polygon_in_front
+            if pixels:
+                draw.polygon(
+                    [(round(x), round(y)) for x, y in pixels], fill=OVERLAY_COLOR_HEX
                 )
                 drawn = True
 

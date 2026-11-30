@@ -156,7 +156,7 @@ def render_visualization(
         },
         {
             "code": "SCHEMATIC_ROTOR_ORIENTATION",
-            "message": "The rotor facing and blade positions are schematic.",
+            "message": "The schematic rotor faces the camera with one blade up.",
         },
     ]
     heading_source = camera.sources[HEADING_PATH]

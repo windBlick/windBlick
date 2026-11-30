@@ -55,6 +55,26 @@ def test_blades_facing_east_lie_in_y_z_plane():
     assert tips[1][1] == pytest.approx(-60.0 * HALF_SQRT3, abs=TOLERANCE)
 
 
+def test_silhouette_faces_observer_and_preserves_turbine_dimensions():
+    turbine = TurbineGeometry(hub_height_meters=100.0, rotor_diameter_meters=120.0)
+
+    tower, *blades = turbine.silhouette_polygons(
+        observer_east_m=300.0, observer_north_m=400.0
+    )
+
+    assert len(blades) == 3
+    for polygon in (tower, *blades):
+        for east, north, _ in polygon:
+            assert 300 * east + 400 * north == pytest.approx(0, abs=TOLERANCE)
+    assert [vertex[2] for vertex in tower] == [0, 0, 100, 100]
+    assert math.dist(tower[0], tower[1]) > math.dist(tower[2], tower[3]) > 0
+    assert max(vertex[2] for blade in blades for vertex in blade) == 160
+    for blade in blades:
+        assert max(math.dist(turbine.hub_position, vertex) for vertex in blade) == (
+            pytest.approx(60, abs=TOLERANCE)
+        )
+
+
 @pytest.mark.parametrize(
     "azimuth_degrees", [0.0, 37.0, 90.0, 215.0, math.nextafter(360.0, 0.0)]
 )

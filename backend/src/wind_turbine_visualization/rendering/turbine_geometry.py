@@ -9,9 +9,8 @@ east, +y north, and +z up, all in meters. Heights are measured above the
 tower base, not above a vertical datum; the base elevation belongs to the
 turbine position in the API contract.
 
-The rotor is a schematic three-blade star in one vertical plane. The
-contract provides no real yaw or blade phase, so the orientation is a
-documented convention, not a statement about the real turbine.
+The schematic silhouette uses a tapered tower and three blade profiles
+in a common vertical plane. Widths are proportional to the rotor diameter.
 """
 
 import math
@@ -21,9 +20,16 @@ from wind_turbine_visualization.rendering.errors import InvalidTurbineGeometry
 
 Point3D = tuple[float, float, float]
 Segment3D = tuple[Point3D, Point3D]
+type Polygon3D = tuple[Point3D, ...]
 
 BLADE_COUNT = 3
 BLADE_SPACING_DEGREES = 360.0 / BLADE_COUNT
+_BLADE_DIRECTIONS = tuple(
+    (math.sin(angle), math.cos(angle))
+    for angle in (
+        math.radians(index * BLADE_SPACING_DEGREES) for index in range(BLADE_COUNT)
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -107,10 +113,9 @@ class TurbineGeometry:
         hub_x, hub_y, hub_z = self.hub_position
 
         segments = []
-        for blade_index in range(BLADE_COUNT):
-            blade_angle = math.radians(blade_index * BLADE_SPACING_DEGREES)
-            horizontal_offset = self.rotor_radius_meters * math.sin(blade_angle)
-            vertical_offset = self.rotor_radius_meters * math.cos(blade_angle)
+        for horizontal, vertical in _BLADE_DIRECTIONS:
+            horizontal_offset = self.rotor_radius_meters * horizontal
+            vertical_offset = self.rotor_radius_meters * vertical
             tip = (
                 hub_x + horizontal_offset * in_plane_east,
                 hub_y + horizontal_offset * in_plane_north,
@@ -118,3 +123,59 @@ class TurbineGeometry:
             )
             segments.append((self.hub_position, tip))
         return tuple(segments)
+
+    def silhouette_polygons(
+        self, *, observer_east_m: float, observer_north_m: float
+    ) -> tuple[Polygon3D, ...]:
+        """Return tower and blade polygons in turbine-local east/north/up metres.
+
+        The vertical plane faces the observer horizontally. Observer offsets
+        are measured from the turbine base. If the horizontal positions
+        coincide, use an east-west plane.
+        """
+        distance_m = math.hypot(observer_east_m, observer_north_m)
+        if distance_m:
+            plane_east = observer_north_m / distance_m
+            plane_north = -observer_east_m / distance_m
+        else:
+            plane_east, plane_north = 1.0, 0.0
+
+        diameter_m = self.rotor_diameter_meters
+        hub_height_m = self.hub_height_meters
+
+        # shortcut: nominal widths until model-specific dimensions are available.
+        base_half_width_m = 0.0275 * diameter_m
+        top_half_width_m = 0.0125 * diameter_m
+        root_half_width_m = 0.009 * diameter_m
+        blade_half_width_m = 0.0175 * diameter_m
+        blade_shoulder_m = 0.25 * self.rotor_radius_meters
+
+        profiles = [
+            (
+                (-base_half_width_m, 0.0),
+                (base_half_width_m, 0.0),
+                (top_half_width_m, hub_height_m),
+                (-top_half_width_m, hub_height_m),
+            )
+        ]
+        blade_profile = (
+            (0.0, -root_half_width_m),
+            (blade_shoulder_m, -blade_half_width_m),
+            (self.rotor_radius_meters, 0.0),
+            (blade_shoulder_m, blade_half_width_m),
+            (0.0, root_half_width_m),
+        )
+        for horizontal, vertical in _BLADE_DIRECTIONS:
+            profiles.append(
+                tuple(
+                    (
+                        along * horizontal + across * vertical,
+                        hub_height_m + along * vertical - across * horizontal,
+                    )
+                    for along, across in blade_profile
+                )
+            )
+        return tuple(
+            tuple((x * plane_east, x * plane_north, height) for x, height in profile)
+            for profile in profiles
+        )
