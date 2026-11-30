@@ -3,9 +3,12 @@
 import math
 import struct
 from dataclasses import dataclass
+from datetime import date
 from numbers import Real
 
 from PIL import ExifTags, Image
+from pygeomag import GeoMag
+from pygeomag.time import calculate_decimal_year
 
 GPS = ExifTags.GPS
 TAG = ExifTags.Base
@@ -17,6 +20,7 @@ class ExifValue:
 
     value: float
     tags: tuple[str, ...]
+    derived: bool = False
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,7 @@ class CameraExif:
     focal_length_mm: ExifValue | None = None
     sensor_width_mm: ExifValue | None = None
     sensor_height_mm: ExifValue | None = None
+    horizontal_fov_deg: ExifValue | None = None
 
 
 def _ifd(exif: Image.Exif, group: ExifTags.IFD) -> dict[int, object]:
@@ -141,44 +146,109 @@ def _effective_extents(
     return (extents[1], extents[0]) if orientation >= 5 else (extents[0], extents[1])
 
 
+def _viewing_heading(
+    gps: dict[int, object],
+    orientation: int,
+    longitude: ExifValue | None,
+    latitude: ExifValue | None,
+) -> ExifValue | None:
+    heading = _number(gps.get(GPS.GPSImgDirection))
+    if orientation != 1 or heading is None or not 0 <= heading < 360:
+        return None
+    tags = ("GPSImgDirection", "GPSImgDirectionRef")
+    reference = _text(gps.get(GPS.GPSImgDirectionRef))
+    if reference == "T":
+        return ExifValue(heading, tags)
+    stamp = _text(gps.get(GPS.GPSDateStamp))
+    if reference != "M" or stamp is None or longitude is None or latitude is None:
+        return None
+    try:
+        observed_on = date.fromisoformat(stamp.replace(":", "-"))
+        field = GeoMag(base_year=observed_on).calculate(
+            glat=latitude.value,
+            glon=longitude.value,
+            alt=0.0,
+            time=calculate_decimal_year(observed_on),
+        )
+    except ValueError:
+        return None
+    if field.in_blackout_zone or field.in_caution_zone or not math.isfinite(field.d):
+        return None
+    return ExifValue(
+        (heading + field.d) % 360,
+        tuple(dict.fromkeys((*tags, "GPSDateStamp", *longitude.tags, *latitude.tags))),
+        derived=True,
+    )
+
+
+def _horizontal_fov(
+    camera: dict[int, object],
+    size: tuple[int, int],
+    orientation: int,
+    focal: ExifValue | None,
+    sensor_width: ExifValue | None,
+) -> ExifValue | None:
+    if focal is not None and sensor_width is not None:
+        return ExifValue(
+            math.degrees(2 * math.atan(sensor_width.value / focal.value / 2)),
+            (*focal.tags, *sensor_width.tags),
+            derived=True,
+        )
+
+    equivalent = _number(camera.get(TAG.FocalLengthIn35mmFilm))
+    if equivalent is None or equivalent <= 0:
+        return None
+    tags = ["FocalLengthIn35mmFilm"]
+    for tag, name, pixels in (
+        (TAG.ExifImageWidth, "PixelXDimension", size[0]),
+        (TAG.ExifImageHeight, "PixelYDimension", size[1]),
+    ):
+        if tag in camera:
+            if camera[tag] != pixels:
+                return None
+            tags.append(name)
+    # Treat the equivalent focal length as describing the recorded diagonal.
+    horizontal_fraction = size[1 if orientation >= 5 else 0] / math.hypot(*size)
+    frame_width_mm = math.hypot(36, 24) * horizontal_fraction
+    if orientation >= 5:
+        tags.append("Orientation")
+    return ExifValue(
+        math.degrees(2 * math.atan(frame_width_mm / equivalent / 2)),
+        tuple(tags),
+        derived=True,
+    )
+
+
 def read_camera_exif(
     exif: Image.Exif, *, size: tuple[int, int], orientation: int
 ) -> CameraExif:
     """Read camera tags before the corresponding image orientation is applied."""
     gps = _ifd(exif, ExifTags.IFD.GPSInfo)
     camera = _ifd(exif, ExifTags.IFD.Exif)
-    heading = _number(gps.get(GPS.GPSImgDirection))
-    focal = _number(camera.get(TAG.FocalLength))
-    width, height = _effective_extents(camera, size, orientation)
-    heading_value = (
-        ExifValue(heading, ("GPSImgDirection", "GPSImgDirectionRef"))
-        if orientation == 1
-        and _text(gps.get(GPS.GPSImgDirectionRef)) == "T"
-        and heading is not None
-        and 0 <= heading < 360
+    focal_mm = _number(camera.get(TAG.FocalLength))
+    focal = (
+        ExifValue(focal_mm, ("FocalLength",))
+        if focal_mm is not None and focal_mm > 0
         else None
     )
+    width, height = _effective_extents(camera, size, orientation)
+    longitude = _coordinate(
+        gps,
+        GPS.GPSLongitude,
+        GPS.GPSLongitudeRef,
+        limit=180,
+        positive="E",
+        negative="W",
+    )
+    latitude = _coordinate(
+        gps, GPS.GPSLatitude, GPS.GPSLatitudeRef, limit=90, positive="N", negative="S"
+    )
     return CameraExif(
-        longitude_deg=_coordinate(
-            gps,
-            GPS.GPSLongitude,
-            GPS.GPSLongitudeRef,
-            limit=180,
-            positive="E",
-            negative="W",
-        ),
-        latitude_deg=_coordinate(
-            gps,
-            GPS.GPSLatitude,
-            GPS.GPSLatitudeRef,
-            limit=90,
-            positive="N",
-            negative="S",
-        ),
-        heading_deg=heading_value,
-        focal_length_mm=ExifValue(focal, ("FocalLength",))
-        if focal is not None and focal > 0
-        else None,
+        longitude_deg=longitude,
+        latitude_deg=latitude,
+        heading_deg=_viewing_heading(gps, orientation, longitude, latitude),
+        focal_length_mm=focal,
         sensor_width_mm=width,
         sensor_height_mm=height,
+        horizontal_fov_deg=_horizontal_fov(camera, size, orientation, focal, width),
     )

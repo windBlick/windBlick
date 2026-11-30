@@ -123,6 +123,24 @@ def render_visualization(
             "message": "The rotor facing and blade positions are schematic.",
         },
     ]
+    if "GPSDateStamp" in camera.sources["/orientation/heading_deg"].get(
+        "exif_tags", []
+    ):
+        warnings.append(
+            {
+                "code": "EXIF_MAGNETIC_HEADING_CORRECTED",
+                "message": "Declination corrected. Compass errors may remain.",
+            }
+        )
+    if "FocalLengthIn35mmFilm" in camera.sources["/intrinsics/fx_px"].get(
+        "exif_tags", []
+    ):
+        warnings.append(
+            {
+                "code": "EXIF_APPROXIMATE_FOV",
+                "message": "Field of view was estimated from the 35 mm equivalent.",
+            }
+        )
     outcome_warnings = {
         "outside_frame": (
             "TURBINE_OUTSIDE_FRAME",

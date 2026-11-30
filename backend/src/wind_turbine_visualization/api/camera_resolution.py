@@ -83,7 +83,10 @@ def _resolve(
 
 
 def _from_exif(exif: ExifValue) -> _Value:
-    return _Value(exif.value, {"source": "exif", "exif_tags": list(exif.tags)})
+    return _Value(
+        exif.value,
+        {"source": "derived" if exif.derived else "exif", "exif_tags": list(exif.tags)},
+    )
 
 
 def _project_gps(longitude: _Value, latitude: _Value) -> dict[str, _Value]:
@@ -160,14 +163,20 @@ def _resolve_intrinsics(
                 "The principal point must be inside the normalized image.",
             )
 
+    exif = image.camera_exif
     family = overrides.family
+    physical_exif = all(
+        (exif.focal_length_mm, exif.sensor_width_mm, exif.sensor_height_mm)
+    )
+    if not overrides.model_fields_set and not physical_exif and exif.horizontal_fov_deg:
+        family = "horizontal_fov"
     fields = INTRINSIC_FIELDS[family]
     values: dict[str, _Value] = {}
     for field in fields:
         value = _resolve(
             f"{INTRINSICS}/{field}",
             getattr(overrides, field),
-            getattr(image.camera_exif, field, None),
+            getattr(exif, field, None),
             missing,
             f"Provide {field} or choose a complete intrinsic variant.",
         )
