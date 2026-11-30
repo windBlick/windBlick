@@ -207,9 +207,13 @@ def _horizontal_fov(
             if camera[tag] != pixels:
                 return None
             tags.append(name)
-    # Treat the equivalent focal length as describing the recorded diagonal.
     horizontal_fraction = size[1 if orientation >= 5 else 0] / math.hypot(*size)
     frame_width_mm = math.hypot(36, 24) * horizontal_fraction
+    zoom = _number(camera.get(TAG.DigitalZoomRatio))
+    if zoom is not None and zoom > 1:
+        # The 35 mm equivalent omits digital zoom. Zoom reduces the sampled width.
+        frame_width_mm /= zoom
+        tags.append(TAG.DigitalZoomRatio.name)
     if orientation >= 5:
         tags.append("Orientation")
     return ExifValue(

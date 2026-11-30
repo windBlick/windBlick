@@ -103,6 +103,7 @@ def _jpeg_with_camera_exif(
     datum: str | None = "WGS-84",
     gps_date: str | None = None,
     equivalent_focal_length: int | None = None,
+    digital_zoom_ratio: IFDRational | None = None,
 ) -> bytes:
     size = (100, 80)
     exif = Image.Exif()
@@ -127,13 +128,19 @@ def _jpeg_with_camera_exif(
         ExifTags.Base.FocalLength: IFDRational(10),
         ExifTags.Base.ExifImageWidth: size[0],
         ExifTags.Base.ExifImageHeight: size[1],
-        ExifTags.Base.FocalPlaneXResolution: IFDRational(200),
-        ExifTags.Base.FocalPlaneYResolution: IFDRational(400),
-        ExifTags.Base.FocalPlaneResolutionUnit: 3,
     }
-    if equivalent_focal_length is not None:
+    if equivalent_focal_length is None:
+        camera.update(
+            {
+                ExifTags.Base.FocalPlaneXResolution: IFDRational(200),
+                ExifTags.Base.FocalPlaneYResolution: IFDRational(400),
+                ExifTags.Base.FocalPlaneResolutionUnit: 3,
+            }
+        )
+    else:
         camera[ExifTags.Base.FocalLengthIn35mmFilm] = equivalent_focal_length
-        camera[ExifTags.Base.DigitalZoomRatio] = IFDRational(121, 100)
+    if digital_zoom_ratio is not None:
+        camera[ExifTags.Base.DigitalZoomRatio] = digital_zoom_ratio
     exif[ExifTags.IFD.Exif] = camera
     return _raster(size, fmt="JPEG", exif=exif)
 
@@ -380,7 +387,10 @@ def test_magnetic_heading_and_35mm_fov_fallback(
     client: TestClient, parameters: Parameters, override: bool
 ) -> None:
     image = _jpeg_with_camera_exif(
-        north_reference="M", gps_date="2026:11:19", equivalent_focal_length=50
+        north_reference="M",
+        gps_date="2026:11:19",
+        equivalent_focal_length=50,
+        digital_zoom_ratio=IFDRational(121, 100),
     )
     camera = parameters["camera"]
     if override:
@@ -401,7 +411,8 @@ def test_magnetic_heading_and_35mm_fov_fallback(
         assert "EXIF_APPROXIMATE_FOV" not in warnings
     else:
         assert used["orientation"]["heading_deg"] == pytest.approx(20.96, abs=0.01)
-        assert used["intrinsics"]["fx_px"] == pytest.approx(147.99, abs=0.01)
+        assert used["intrinsics"]["fx_px"] == pytest.approx(147.99 * 1.21, abs=0.01)
+        assert "DigitalZoomRatio" in sources["/intrinsics/fx_px"]["exif_tags"]
         assert sources["/orientation/heading_deg"]["source"] == "derived"
         assert "GPSDateStamp" in sources["/orientation/heading_deg"]["exif_tags"]
         assert "FocalLengthIn35mmFilm" in sources["/intrinsics/fx_px"]["exif_tags"]
@@ -418,22 +429,26 @@ def test_magnetic_heading_without_model_date_is_unresolved(
     assert response.json()["errors"][0]["path"] == "/camera/orientation/heading_deg"
 
 
-def test_35mm_fov_uses_the_normalized_raster(
-    client: TestClient, parameters: Parameters
+@pytest.mark.parametrize(("zoom", "scale"), [(None, 1), (0, 1), (1, 1), (2, 2)])
+def test_35mm_fov_uses_the_normalized_raster_and_digital_zoom(
+    client: TestClient, parameters: Parameters, zoom: int | None, scale: int
 ) -> None:
-    image = _jpeg_with_camera_exif(orientation=6, equivalent_focal_length=50)
+    image = _jpeg_with_camera_exif(
+        orientation=6,
+        equivalent_focal_length=50,
+        digital_zoom_ratio=IFDRational(zoom) if zoom is not None else None,
+    )
     parameters["camera"]["intrinsics"] = {"kind": "horizontal_fov"}
     response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
     assert response.status_code == 200
     result = response.json()
     assert result["image"]["width_px"] == 80
-    assert result["camera_used"]["intrinsics"]["fx_px"] == pytest.approx(
-        147.99, abs=0.01
-    )
-    assert (
-        "Orientation"
-        in result["camera_value_sources"]["/intrinsics/fx_px"]["exif_tags"]
-    )
+    intrinsics = result["camera_used"]["intrinsics"]
+    assert intrinsics["fx_px"] == pytest.approx(147.99 * scale, abs=0.01)
+    assert intrinsics["fy_px"] == pytest.approx(intrinsics["fx_px"])
+    tags = result["camera_value_sources"]["/intrinsics/fx_px"]["exif_tags"]
+    assert "Orientation" in tags
+    assert ("DigitalZoomRatio" in tags) == (scale > 1)
 
 
 @pytest.mark.parametrize(
