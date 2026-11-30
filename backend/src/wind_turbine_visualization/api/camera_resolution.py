@@ -50,7 +50,7 @@ class ResolvedCamera:
 
     position: ProjectedPosition
     projection: CameraProjection
-    used: dict[str, object]
+    used: dict[str, dict[str, object]]
     sources: dict[str, ValueSource]
 
 
@@ -260,7 +260,7 @@ def resolve_camera(
     orientation = {field: value.number for field, value in angles.items()}
     position = ProjectedPosition(**coordinates, elevation_m=elevation.number)
     projection = CameraProjection(**orientation, intrinsics=intrinsics)
-    used = {
+    used: dict[str, dict[str, object]] = {
         "position": {
             **coordinates,
             "elevation": elevation_override.model_dump(exclude_none=True),

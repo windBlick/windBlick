@@ -16,6 +16,7 @@ from wind_turbine_visualization.api.problems import (
     VisualizationProblem,
     invalid_parameter,
 )
+from wind_turbine_visualization.camera.projection import CameraProjection
 from wind_turbine_visualization.geo.coordinates import LocalFrame, ProjectedPosition
 from wind_turbine_visualization.image import (
     InvalidImage,
@@ -28,10 +29,13 @@ from wind_turbine_visualization.rendering.overlay import (
     OVERLAY_COLOR_HEX,
     TurbinePlacement,
     render_turbine_overlay,
+    turbines_intersect_image,
 )
 from wind_turbine_visualization.rendering.turbine_geometry import TurbineGeometry
 
 MAX_PNG_BYTES = 40 * 1024 * 1024
+HEADING_PATH = "/orientation/heading_deg"
+HEADING_TEST_INPUT = "/assume_turbines_in_frame"
 
 
 class _PngBuffer(BytesIO):
@@ -73,6 +77,29 @@ def _check_image(parameters: VisualizationParameters, image: NormalizedImage) ->
             )
 
 
+def _test_exif_heading(
+    camera: CameraProjection, local_frame: LocalFrame, turbines: list[TurbinePlacement]
+) -> tuple[CameraProjection, int | None]:
+    if turbines_intersect_image(
+        local_frame=local_frame, camera=camera, turbines=turbines
+    ):
+        return camera, None
+
+    # shortcut: remove right-angle guessing once reference-point calibration ships.
+    match = camera
+    applied_offset = None
+    for offset in (90, -90, 180):
+        heading = (camera.heading_deg + offset % 360) % 360
+        candidate = camera.with_heading(heading)
+        if turbines_intersect_image(
+            local_frame=local_frame, camera=candidate, turbines=turbines
+        ):
+            if applied_offset is not None:
+                return camera, None
+            match, applied_offset = candidate, offset
+    return match, applied_offset
+
+
 def render_visualization(
     upload: VisualizationUpload, request_id: str
 ) -> dict[str, object]:
@@ -103,10 +130,19 @@ def render_visualization(
             )
             for turbine in parameters.turbines
         ]
+        projection = camera.projection
+        heading_offset = None
+        if (
+            parameters.assume_turbines_in_frame
+            and parameters.camera.orientation.heading_deg is None
+        ):
+            projection, heading_offset = _test_exif_heading(
+                projection, local_frame, placements
+            )
         overlay = render_turbine_overlay(
             image.image,
             local_frame=local_frame,
-            camera=camera.projection,
+            camera=projection,
             turbines=placements,
         )
         with overlay.image, _PngBuffer() as buffer:
@@ -123,9 +159,8 @@ def render_visualization(
             "message": "The rotor facing and blade positions are schematic.",
         },
     ]
-    if "GPSDateStamp" in camera.sources["/orientation/heading_deg"].get(
-        "exif_tags", []
-    ):
+    heading_source = camera.sources[HEADING_PATH]
+    if "GPSDateStamp" in heading_source.get("exif_tags", []):
         warnings.append(
             {
                 "code": "EXIF_MAGNETIC_HEADING_CORRECTED",
@@ -139,6 +174,33 @@ def render_visualization(
             {
                 "code": "EXIF_APPROXIMATE_FOV",
                 "message": "Field of view was estimated from the 35 mm equivalent.",
+            }
+        )
+    camera_used = camera.used
+    camera_sources = camera.sources
+    if heading_offset is not None:
+        camera_used = {
+            **camera_used,
+            "orientation": {
+                **camera_used["orientation"],
+                "heading_deg": projection.heading_deg,
+            },
+        }
+        camera_sources = {
+            **camera_sources,
+            HEADING_PATH: {
+                **heading_source,
+                "source": "derived",
+                "input_paths": [HEADING_TEST_INPUT],
+            },
+        }
+        warnings.append(
+            {
+                "code": "EXIF_HEADING_TEST_ADJUSTED",
+                "message": "The test mode rotated the EXIF heading to fit the frame.",
+                "path": HEADING_TEST_INPUT,
+                "original_heading_deg": camera.projection.heading_deg,
+                "offset_deg": heading_offset,
             }
         )
     outcome_warnings = {
@@ -195,8 +257,8 @@ def render_visualization(
             "width_px": image.width_px,
             "height_px": image.height_px,
         },
-        "camera_used": camera.used,
-        "camera_value_sources": camera.sources,
+        "camera_used": camera_used,
+        "camera_value_sources": camera_sources,
         "turbines": turbines,
         "warnings": warnings,
         "calibration": {"applied": False},

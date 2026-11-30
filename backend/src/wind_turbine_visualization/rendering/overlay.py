@@ -1,13 +1,13 @@
 """Draw schematic turbine geometry on a normalized photograph."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from PIL import Image, ImageDraw
 
-from wind_turbine_visualization.camera.projection import CameraProjection
+from wind_turbine_visualization.camera.projection import CameraProjection, PixelSegment
 from wind_turbine_visualization.geo.coordinates import LocalFrame, ProjectedPosition
 from wind_turbine_visualization.rendering.turbine_geometry import (
     Point3D,
@@ -47,6 +47,34 @@ def _offset(base: Point3D, point: Point3D) -> Point3D:
     return base_east + east, base_north + north, base_up + up
 
 
+def _project_segments(
+    base: Point3D, geometry: TurbineGeometry, camera: CameraProjection
+) -> Iterator[tuple[PixelSegment | None, bool]]:
+    for start, end in (geometry.tower_segment(), *geometry.blade_segments()):
+        camera_start = camera.to_camera(_offset(base, start))
+        camera_end = camera.to_camera(_offset(base, end))
+        yield (
+            camera.clip_and_project_segment(camera_start, camera_end),
+            camera_start[2] > 0 or camera_end[2] > 0,
+        )
+
+
+def turbines_intersect_image(
+    *,
+    local_frame: LocalFrame,
+    camera: CameraProjection,
+    turbines: Sequence[TurbinePlacement],
+) -> bool:
+    """Check whether any turbine segment intersects the normalized raster."""
+    return any(
+        pixels is not None
+        for turbine in turbines
+        for pixels, _ in _project_segments(
+            local_frame.to_local(turbine.base), turbine.geometry, camera
+        )
+    )
+
+
 def render_turbine_overlay(
     photo: Image.Image,
     *,
@@ -77,14 +105,10 @@ def render_turbine_overlay(
         base = bases[index]
         geometry = turbines[index].geometry
         hub_px = camera.project(_offset(base, geometry.hub_position))
-        segments = (geometry.tower_segment(), *geometry.blade_segments())
         drawn = False
         in_front = False
-        for start, end in segments:
-            camera_start = camera.to_camera(_offset(base, start))
-            camera_end = camera.to_camera(_offset(base, end))
-            in_front |= camera_start[2] > 0 or camera_end[2] > 0
-            pixels = camera.clip_and_project_segment(camera_start, camera_end)
+        for pixels, segment_in_front in _project_segments(base, geometry, camera):
+            in_front |= segment_in_front
             if pixels is not None:
                 draw.line(
                     [(round(x), round(y)) for x, y in pixels],

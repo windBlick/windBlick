@@ -7,6 +7,8 @@ from typing import Self
 # Keep the perspective divide away from the camera plane.
 NEAR_DEPTH_M = 1e-6
 
+type PixelSegment = tuple[tuple[float, float], tuple[float, float]]
+
 
 @dataclass(frozen=True, kw_only=True)
 class CameraIntrinsics:
@@ -138,6 +140,23 @@ class CameraProjection:
             -sin_roll * right + cos_roll * down for right, down in unrolled_axes
         )
         self._intrinsics = intrinsics
+        self._heading_deg = heading_deg
+        self._pitch_deg = pitch_deg
+        self._roll_deg = roll_deg
+
+    @property
+    def heading_deg(self) -> float:
+        """Return the viewing azimuth in degrees clockwise from true north."""
+        return self._heading_deg
+
+    def with_heading(self, heading_deg: float) -> "CameraProjection":
+        """Build a projection with a different azimuth in [0, 360) degrees."""
+        return CameraProjection(
+            heading_deg=heading_deg,
+            pitch_deg=self._pitch_deg,
+            roll_deg=self._roll_deg,
+            intrinsics=self._intrinsics,
+        )
 
     def to_camera(
         self, point_enu_m: tuple[float, float, float]
@@ -186,7 +205,7 @@ class CameraProjection:
         self,
         start_camera_m: tuple[float, float, float],
         end_camera_m: tuple[float, float, float],
-    ) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    ) -> PixelSegment | None:
         """Clip a camera-space segment and return its pixel endpoints, if visible.
 
         Input axes are right/down/forward in metres. Clip before dividing by

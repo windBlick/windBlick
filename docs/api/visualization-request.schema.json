@@ -13,6 +13,11 @@
     "camera": {
       "$ref": "#/$defs/Camera"
     },
+    "assume_turbines_in_frame": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt into testing right-angle offsets if the EXIF heading puts every turbine outside the image. Explicit headings take precedence."
+    },
     "turbines": {
       "type": "array",
       "minItems": 1,

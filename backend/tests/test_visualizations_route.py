@@ -98,6 +98,7 @@ def _parts(
 def _jpeg_with_camera_exif(
     *,
     orientation: int = 1,
+    heading_deg: int = 17,
     north_reference: str = "T",
     datum: str | None = "WGS-84",
     gps_date: str | None = None,
@@ -113,7 +114,7 @@ def _jpeg_with_camera_exif(
         ExifTags.GPS.GPSLatitudeRef: "N",
         ExifTags.GPS.GPSLatitude: (IFDRational(52), IFDRational(0), IFDRational(0)),
         ExifTags.GPS.GPSImgDirectionRef: north_reference,
-        ExifTags.GPS.GPSImgDirection: IFDRational(17),
+        ExifTags.GPS.GPSImgDirection: IFDRational(heading_deg),
         ExifTags.GPS.GPSAltitudeRef: b"\0",
         ExifTags.GPS.GPSAltitude: IFDRational(11333, 100),
     }
@@ -273,9 +274,14 @@ def test_rotated_and_reflected_photo_uses_normalized_exif_intrinsics(
 def test_zero_heading_overrides_nonzero_exif_and_null_is_invalid(
     client: TestClient, parameters: Parameters
 ) -> None:
+    parameters["assume_turbines_in_frame"] = True
+    parameters["turbines"][0]["position"].update(
+        easting_m=500_100, northing_m=5_761_000
+    )
     image = _jpeg_with_camera_exif()
     response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
     assert response.status_code == 200
+    assert response.json()["turbines"][0]["outcome"] != "drawn"
     assert response.json()["camera_used"]["orientation"]["heading_deg"] == 0
     assert (
         response.json()["camera_value_sources"]["/orientation/heading_deg"]["source"]
@@ -285,6 +291,88 @@ def test_zero_heading_overrides_nonzero_exif_and_null_is_invalid(
     invalid = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
     assert invalid.status_code == 422
     assert invalid.json()["errors"][0]["path"] == "/camera/orientation/heading_deg"
+
+
+@pytest.mark.parametrize(("heading", "offset"), [(270, 90), (90, -90), (180, 180)])
+def test_heading_test_applies_unique_offset(
+    client: TestClient, parameters: Parameters, heading: int, offset: int
+) -> None:
+    parameters["assume_turbines_in_frame"] = True
+    parameters["camera"]["orientation"].pop("heading_deg")
+    image = _jpeg_with_camera_exif(heading_deg=heading)
+
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    assert data["camera_used"]["orientation"]["heading_deg"] == 0
+    assert data["turbines"][0]["outcome"] == "drawn"
+    assert data["calibration"] == {"applied": False}
+    warning = next(
+        item
+        for item in data["warnings"]
+        if item["code"] == "EXIF_HEADING_TEST_ADJUSTED"
+    )
+    assert warning["original_heading_deg"] == heading
+    assert warning["offset_deg"] == offset
+    assert data["camera_value_sources"]["/orientation/heading_deg"] == {
+        "source": "derived",
+        "input_paths": ["/assume_turbines_in_frame"],
+        "exif_tags": ["GPSImgDirection", "GPSImgDirectionRef"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("enabled", "turbine_offsets", "drawn"),
+    [
+        (None, [(0, 100)], [False]),
+        (False, [(0, 100)], [False]),
+        (True, [(100, 0), (0, 100)], [True, False]),
+        (True, [(-200, 200)], [False]),
+        (True, [(0, 100), (0, -100)], [False, False]),
+    ],
+    ids=["omitted", "disabled", "original_hit", "no_match", "ambiguous"],
+)
+def test_heading_test_preserves_original_when_no_unique_adjustment(
+    client: TestClient,
+    parameters: Parameters,
+    enabled: bool | None,
+    turbine_offsets: list[tuple[int, int]],
+    drawn: list[bool],
+) -> None:
+    if enabled is not None:
+        parameters["assume_turbines_in_frame"] = enabled
+    parameters["camera"]["orientation"].pop("heading_deg")
+    template = parameters["turbines"][0]
+    parameters["turbines"] = []
+    for index, (east, north) in enumerate(turbine_offsets):
+        turbine = deepcopy(template)
+        turbine["id"] = f"turbine-{index}"
+        turbine["source"]["feature_id"] = f"Windenergieinbetrieb.fixture-{index}"
+        turbine["position"].update(
+            easting_m=500_000 + east, northing_m=5_761_000 + north
+        )
+        parameters["turbines"].append(turbine)
+
+    image = _jpeg_with_camera_exif(heading_deg=90)
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    assert data["camera_used"]["orientation"]["heading_deg"] == 90
+    assert data["camera_value_sources"]["/orientation/heading_deg"]["source"] == "exif"
+    assert [turbine["outcome"] == "drawn" for turbine in data["turbines"]] == drawn
+    assert "EXIF_HEADING_TEST_ADJUSTED" not in {
+        item["code"] for item in data["warnings"]
+    }
+
+
+@pytest.mark.parametrize("enabled", [None, 1, "true"])
+def test_heading_test_requires_json_boolean(
+    client: TestClient, parameters: Parameters, enabled: object
+) -> None:
+    parameters["assume_turbines_in_frame"] = enabled
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/assume_turbines_in_frame"
 
 
 @pytest.mark.parametrize("override", [False, True])

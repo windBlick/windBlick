@@ -21,7 +21,7 @@ Status is carried for neutral interpretation and possible status-based rendering
 2. Read supported EXIF and normalize usable values to their documented units, coordinate frames, and image orientation. Resolve the camera's horizontal position using the rules in Section 4. Use a maintained metadata/image library, not a custom binary EXIF parser. Unsupported, ambiguous, or malformed camera tags are unavailable values, not guessed measurements.
 3. Merge at individual field level: supplied values win. Omitting `camera`, sending `{}`, or omitting a nested object supplies no overrides for that object. For example, supplying only `camera.orientation.heading_deg` leaves pitch and roll eligible for EXIF fallback. No previous request, browser sensor, device database, terrain service, or numeric default supplies missing camera measurements.
 4. Validate the resolved camera before projection. Rendering still needs a complete position, orientation, and usable intrinsics. If EXIF cannot fill an omitted value, return `422 CAMERA_PARAMETERS_UNRESOLVED` with all unresolved field paths and actionable reasons. Optional request fields do not make the underlying geometry optional.
-5. Return `camera_used` and `camera_value_sources` on success. Explicit overrides are never silently replaced by EXIF or calibration. No automatic calibration is enabled in v0.1.
+5. Return `camera_used` and `camera_value_sources` on success. Explicit overrides keep precedence, including in the optional heading test mode. Reference-point calibration is reserved in v0.1.
 
 Coordinate/frame labels are contract conventions, not estimated measurements: explicit angles use degrees and true north; explicit camera elevation values use DHHN2016 NHN. Omitting such labels does not permit relabelling raw EXIF as compliant data.
 
@@ -88,6 +88,7 @@ R = required in the JSON request; O = optional in the request. All camera fields
 | `image` | ImageDescription | O | Optional assertions about the backend-normalized image; the binary multipart image is still required. |
 | `camera` | CameraOverrides | O | Partial, independently editable camera overrides; omitted or `{}` means EXIF only. |
 | `turbines` | Turbine[] | R | 1–100 complete turbine records. Input order also defines fallback numbering. |
+| `assume_turbines_in_frame` | Boolean | O | Enable the temporary EXIF heading test mode. Defaults to `false`. |
 | `provenance` | Map of JSON Pointer → FieldProvenance | O | Origin of selected parameter values, e.g. `/camera/orientation/heading_deg`. Pointers must resolve to submitted parameters outside `provenance` itself. No duplicate copy of raw personal metadata. |
 | `reference_points` | ReferencePoint[] | O, reserved | Omit or send `[]` in v0.1. Nonempty input returns `FEATURE_NOT_SUPPORTED`; never silently ignore it. |
 | `image.width_px` | Positive integer | O | Expected width after backend EXIF orientation normalization; verify against decoded pixels. |
@@ -100,6 +101,12 @@ R = required in the JSON request; O = optional in the request. All camera fields
 Cropping/resizing/re-encoding is not required for the MVP. If a client nevertheless submits an edited raster, it must remove stale camera tags and supply affected effective parameters, retaining only metadata that still applies. Missing values cannot be reconstructed from stripped EXIF. Do not copy private EXIF into the output PNG or logs; retain original uploads only for request processing. A suitable established orientation operation is documented by [Pillow ImageOps.exif_transpose](https://pillow.readthedocs.io/en/stable/reference/ImageOps.html#PIL.ImageOps.exif_transpose).
 
 Pixel centres use origin `(0, 0)` at the top-left, x rightwards and y downwards. Valid reference-point centres satisfy `0 <= x_px <= width_px - 1` and `0 <= y_px <= height_px - 1`. Projection results may fall outside these bounds. Intrinsics and reference points always belong to this exact backend-normalized raster, not the preview's CSS dimensions.
+
+### EXIF heading test mode
+
+Set `"assume_turbines_in_frame": true` at the request root when testing photos where the supplied turbines are expected in the image. Supply the other required camera values as usual. The mode needs a usable EXIF heading and an omitted `camera.orientation.heading_deg`.
+
+If no line segment of any selected turbine intersects the raster at the EXIF heading, test offsets of +90°, −90°, and +180°. Apply an offset only when exactly one alternative places at least part of a turbine in the image. Keep the EXIF heading if the original projection already intersects the raster or the alternatives give zero or multiple matches. The check uses the same geometry as the renderer. A match establishes geometric intersection only.
 
 ### Camera position and orientation
 
@@ -260,6 +267,8 @@ Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the PNG inline as b
 `style` contains the effective `color_hex` (`#RRGGBB`) and `category` (`uniform`, `operating`, or `approved`). An example initial uniform style is `{"color_hex":"#2563EB","category":"uniform"}`; a future palette can reuse the submitted status field without changing the request.
 
 `Warning` is `{code, message, path?, turbine_id?}`; `path` is a JSON Pointer into `parameters`. Example codes: `PINHOLE_APPROXIMATION`, `SCHEMATIC_ROTOR_ORIENTATION`, `TURBINE_OUTSIDE_FRAME`, `TURBINE_BEHIND_CAMERA`, `NO_TURBINES_DRAWN`. Human-readable messages are not stable identifiers.
+
+When the heading test mode applies an offset, the `EXIF_HEADING_TEST_ADJUSTED` warning also carries `original_heading_deg` (the EXIF-based angle after any magnetic declination conversion) and the signed `offset_deg`. Both are in degrees. `camera_used.orientation.heading_deg` reports the resulting angle. Its provenance is `derived` from the EXIF tags and `/assume_turbines_in_frame`.
 
 If valid turbines are all outside the image/behind the camera, return the normalized photo as PNG, all outcomes, and `NO_TURBINES_DRAWN`. If an internal geometry/rendering failure occurs, return an error, not a misleading successful unchanged image. Validation is atomic: one invalid record rejects the whole request; do not silently omit it.
 

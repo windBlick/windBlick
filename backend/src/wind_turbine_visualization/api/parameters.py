@@ -234,6 +234,7 @@ class VisualizationParameters(_ParametersModel):
     api_version: Literal["0.1"]
     image: ImageAssertions = Field(default_factory=ImageAssertions)
     camera: CameraOverrides = Field(default_factory=CameraOverrides)
+    assume_turbines_in_frame: bool = False
     turbines: Annotated[list[Turbine], Field(min_length=1, max_length=MAX_TURBINES)]
     provenance: Annotated[dict[str, Provenance], Field(max_length=256)] = Field(
         default_factory=dict
