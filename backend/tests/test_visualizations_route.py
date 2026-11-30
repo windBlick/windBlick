@@ -15,6 +15,11 @@ from PIL.TiffImagePlugin import IFDRational
 from wind_turbine_visualization.api import multipart, visualization
 from wind_turbine_visualization.api.routes import visualizations
 from wind_turbine_visualization.geo.coordinates import ProjectedPosition
+from wind_turbine_visualization.geo.dgm import (
+    DgmElevationLookup,
+    DgmNoData,
+    DgmUnavailable,
+)
 from wind_turbine_visualization.image import normalization
 
 URL = "/api/v0/visualizations"
@@ -22,6 +27,12 @@ PNG_TYPE = "image/png"
 JPEG_TYPE = "image/jpeg"
 RASTER_SIZE = (101, 101)
 Parameters = dict[str, Any]
+
+
+@pytest.fixture(autouse=True)
+def mock_terrain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep HTTP geometry tests deterministic and offline."""
+    monkeypatch.setattr(DgmElevationLookup, "elevation_at", lambda *_: 75.0)
 
 
 @pytest.fixture
@@ -175,6 +186,99 @@ def test_upload_renders_png_with_style_and_effective_camera(
         "source": "override",
         "input_paths": ["/camera/orientation/roll_deg"],
     }
+
+
+@pytest.mark.parametrize("camera_height", [None, 0])
+def test_terrain_heights_drive_the_projection(
+    client: TestClient,
+    parameters: Parameters,
+    monkeypatch: pytest.MonkeyPatch,
+    camera_height: float | None,
+) -> None:
+    lookups = []
+
+    def ground_height(lookup: DgmElevationLookup, east: float, north: float) -> float:
+        lookups.append((east, north))
+        return 70.0 if north == 5_761_000 else 80.0
+
+    monkeypatch.setattr(DgmElevationLookup, "elevation_at", ground_height)
+    position = parameters["camera"]["position"]
+    turbine_position = parameters["turbines"][0]["position"]
+    if camera_height is None:
+        position.pop("elevation")
+        turbine_position.pop("elevation")
+        expected_camera_height = 71.6
+        expected_locations = [(500_000, 5_761_000), (500_000, 5_761_100)]
+    else:
+        position["elevation"]["value_m"] = camera_height
+        turbine_position["elevation"]["value_m"] = 999
+        expected_camera_height = camera_height
+        expected_locations = [(500_000, 5_761_100)]
+
+    response = client.post(
+        URL, files=_parts(parameters, _jpeg_with_camera_exif(), JPEG_TYPE)
+    )
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    elevation = data["camera_used"]["position"]["elevation"]
+    assert elevation["value_m"] == pytest.approx(expected_camera_height)
+    assert elevation["datum"] == "DHHN2016_NHN"
+    turbine = data["turbines"][0]
+    assert turbine["base_elevation"] == {
+        "value_m": 80,
+        "datum": "DHHN2016_NHN",
+        "source": "backend_model",
+        "dataset": "nrw_dgm1",
+    }
+    assert turbine["projected_hub_px"] == pytest.approx(
+        {"x_px": 50, "y_px": 50 - (80 + 30 - expected_camera_height)}
+    )
+    assert lookups == expected_locations
+    warnings = {warning["code"]: warning for warning in data["warnings"]}
+    source = data["camera_value_sources"]["/position/elevation/value_m"]
+    if camera_height is None:
+        assert elevation["source"] == "backend_model"
+        assert source["dataset"] == "nrw_dgm1"
+        assert warnings["CAMERA_HEIGHT_ASSUMED"]["offset_m"] == 1.60
+    else:
+        assert source["source"] == "override"
+        assert "CAMERA_HEIGHT_ASSUMED" not in warnings
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code", "camera_lookup", "path"),
+    [
+        (DgmNoData, 422, "TERRAIN_NO_DATA", True, "/camera/position"),
+        (
+            DgmUnavailable,
+            503,
+            "TERRAIN_SERVICE_UNAVAILABLE",
+            False,
+            "/turbines/0/position",
+        ),
+    ],
+)
+def test_terrain_lookup_errors_identify_the_position(
+    client: TestClient,
+    parameters: Parameters,
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+    status: int,
+    code: str,
+    camera_lookup: bool,
+    path: str,
+) -> None:
+    def fail_lookup(*_args: object) -> float:
+        raise error("internal diagnostic")
+
+    monkeypatch.setattr(DgmElevationLookup, "elevation_at", fail_lookup)
+    if camera_lookup:
+        parameters["camera"]["position"].pop("elevation")
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == status, response.json()
+    assert response.json()["code"] == code
+    assert response.json()["errors"][0]["path"] == path
+    assert "internal diagnostic" not in response.text
 
 
 def test_offscreen_turbines_are_reported_in_request_order(
@@ -473,7 +577,6 @@ def test_unusable_exif_reports_all_unresolved_fields(
     assert {item["path"] for item in response.json()["errors"]} == {
         "/camera/position/longitude_deg",
         "/camera/position/latitude_deg",
-        "/camera/position/elevation/value_m",
         "/camera/orientation/heading_deg",
         "/camera/orientation/pitch_deg",
         "/camera/orientation/roll_deg",

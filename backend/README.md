@@ -20,6 +20,8 @@ FastAPI backend for the wind turbine visualization. Conventions: see [`AGENTS.md
 
 3. Open http://127.0.0.1:8000/docs
 
+Visualization requests fetch terrain elevations from Geobasis NRW over HTTPS. The test suite uses local fixtures. [NRW DGM1 WCS](../docs/api-contract.md#nrw-dgm1-terrain-sampling)
+
 ## Commands
 
 | Command | What it does |

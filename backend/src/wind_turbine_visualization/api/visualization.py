@@ -5,10 +5,14 @@ from io import BytesIO
 
 from pyproj.exceptions import ProjError
 
-from wind_turbine_visualization.api.camera_resolution import resolve_camera
+from wind_turbine_visualization.api.camera_resolution import (
+    CAMERA_HEIGHT_ABOVE_GROUND_M,
+    resolve_camera,
+)
 from wind_turbine_visualization.api.multipart import VisualizationUpload
 from wind_turbine_visualization.api.parameters import (
     VERSION,
+    VERTICAL_DATUM,
     VisualizationParameters,
     parse_parameters,
 )
@@ -18,6 +22,12 @@ from wind_turbine_visualization.api.problems import (
 )
 from wind_turbine_visualization.camera.projection import CameraProjection
 from wind_turbine_visualization.geo.coordinates import LocalFrame, ProjectedPosition
+from wind_turbine_visualization.geo.dgm import (
+    DGM_DATASET,
+    DgmElevationLookup,
+    DgmNoData,
+    DgmUnavailable,
+)
 from wind_turbine_visualization.image import (
     InvalidImage,
     PixelLimitExceeded,
@@ -100,6 +110,33 @@ def _test_exif_heading(
     return match, applied_offset
 
 
+def _ground_elevation(
+    terrain: DgmElevationLookup,
+    easting_m: float,
+    northing_m: float,
+    *,
+    path: str,
+    no_data_hint: str,
+) -> float:
+    try:
+        return terrain.elevation_at(easting_m, northing_m)
+    except DgmNoData as exc:
+        raise invalid_parameter(
+            path,
+            f"NRW DGM1 has no terrain height at this position. {no_data_hint}",
+            code="TERRAIN_NO_DATA",
+        ) from exc
+    except DgmUnavailable as exc:
+        code = "TERRAIN_SERVICE_UNAVAILABLE"
+        message = "NRW DGM1 terrain heights could not be loaded. Try again shortly."
+        raise VisualizationProblem(
+            503,
+            code,
+            message,
+            errors=[{"path": path, "code": code, "message": message}],
+        ) from exc
+
+
 def render_visualization(
     upload: VisualizationUpload, request_id: str
 ) -> dict[str, object]:
@@ -108,7 +145,18 @@ def render_visualization(
     image = _load_image(upload)
     with image.image:
         _check_image(parameters, image)
-        camera = resolve_camera(parameters.camera, image)
+        terrain = DgmElevationLookup()
+        camera = resolve_camera(
+            parameters.camera,
+            image,
+            ground_elevation_at=lambda east, north: _ground_elevation(
+                terrain,
+                east,
+                north,
+                path="/camera/position",
+                no_data_hint="Supply an explicit camera elevation in DHHN2016 NHN.",
+            ),
+        )
         try:
             local_frame = LocalFrame(camera.position)
         except (ProjError, ValueError) as exc:
@@ -121,14 +169,20 @@ def render_visualization(
                 base=ProjectedPosition(
                     easting_m=turbine.position.easting_m,
                     northing_m=turbine.position.northing_m,
-                    elevation_m=turbine.position.elevation.value_m,
+                    elevation_m=_ground_elevation(
+                        terrain,
+                        turbine.position.easting_m,
+                        turbine.position.northing_m,
+                        path=f"/turbines/{index}/position",
+                        no_data_hint="Select a turbine within the NRW DGM1 coverage.",
+                    ),
                 ),
                 geometry=TurbineGeometry(
                     hub_height_meters=turbine.hub_height_m,
                     rotor_diameter_meters=turbine.rotor_diameter_m,
                 ),
             )
-            for turbine in parameters.turbines
+            for index, turbine in enumerate(parameters.turbines)
         ]
         projection = camera.projection
         heading_offset = None
@@ -159,6 +213,15 @@ def render_visualization(
             "message": "The schematic rotor faces the camera with one blade up.",
         },
     ]
+    if parameters.camera.position.elevation.value_m is None:
+        warnings.append(
+            {
+                "code": "CAMERA_HEIGHT_ASSUMED",
+                "message": f"Camera height assumes {CAMERA_HEIGHT_ABOVE_GROUND_M:.2f} "
+                "metres above NRW DGM1 terrain.",
+                "offset_m": CAMERA_HEIGHT_ABOVE_GROUND_M,
+            }
+        )
     heading_source = camera.sources[HEADING_PATH]
     if "GPSDateStamp" in heading_source.get("exif_tags", []):
         warnings.append(
@@ -214,8 +277,8 @@ def render_visualization(
         ),
     }
     turbines = []
-    for index, (turbine, result) in enumerate(
-        zip(parameters.turbines, overlay.turbines, strict=True)
+    for index, (turbine, placement, result) in enumerate(
+        zip(parameters.turbines, placements, overlay.turbines, strict=True)
     ):
         description = {
             "id": turbine.id,
@@ -223,6 +286,12 @@ def render_visualization(
             "status": turbine.status,
             "source": turbine.source.model_dump(exclude_none=True),
             "outcome": result.outcome,
+            "base_elevation": {
+                "value_m": placement.base.elevation_m,
+                "datum": VERTICAL_DATUM,
+                "source": "backend_model",
+                "dataset": DGM_DATASET,
+            },
             "style": {"color_hex": OVERLAY_COLOR_HEX, "category": "uniform"},
         }
         if result.projected_hub_px is not None:

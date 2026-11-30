@@ -25,7 +25,7 @@ N = dE * sin(a) + dN * cos(a)
 
 Use UTM grid metres as a local scale approximation in the prototype. Add the turbine's model offsets to its base in the resulting local frame. The heading remains referenced to true north.
 
-Use `U = H_point - H_camera`. Heights must share the vertical datum before subtraction. For example, a base at 100 m NHN and a hub height of 150 m give a hub at 250 m NHN. With the camera at 110 m NHN, the hub has `U = 140 m`. Camera height above the ground can be added to the ground elevation at the camera only if both values refer to that location. Treat raw EXIF or GNSS height with unknown reference as unresolved. The local model approximates the vertical with NHN differences and omits Earth curvature in that component. [BKG height reference](https://bkg.bund.de/themen/geodaesie/referenzsysteme/nationale-referenzsysteme)
+Use `U = H_point - H_camera`. Heights must share the vertical datum before subtraction. For example, a base at 100 m NHN and a hub height of 150 m give a hub at 250 m NHN. With the camera at 110 m NHN, the hub has `U = 140 m`. Camera height above the ground can be added to the ground elevation at the camera only if both values refer to that location. The API defaults camera elevation to the NRW DGM1 ground sample plus 1.60 m and samples DGM1 directly for each tower base. Explicit camera elevation uses DHHN2016 NHN. The local model approximates the vertical with NHN differences and omits Earth curvature in that component. [BKG height reference](https://bkg.bund.de/themen/geodaesie/referenzsysteme/nationale-referenzsysteme) [API terrain sampling](api-contract.md#nrw-dgm1-terrain-sampling)
 
 ## Camera orientation
 

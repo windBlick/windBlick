@@ -1,5 +1,6 @@
-"""Merge camera overrides with usable EXIF and track their origins."""
+"""Resolve camera inputs from overrides, usable EXIF and terrain."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
@@ -8,6 +9,7 @@ from pyproj.exceptions import ProjError
 from wind_turbine_visualization.api.parameters import (
     INTRINSIC_FIELDS,
     POSITION_FIELDS,
+    VERTICAL_DATUM,
     CameraOverrides,
     CameraPositionOverride,
     IntrinsicsOverrides,
@@ -22,12 +24,14 @@ from wind_turbine_visualization.camera.projection import (
     CameraProjection,
 )
 from wind_turbine_visualization.geo.coordinates import ProjectedPosition
+from wind_turbine_visualization.geo.dgm import DGM_DATASET
 from wind_turbine_visualization.image.camera_exif import CameraExif, ExifValue
 from wind_turbine_visualization.image.normalization import NormalizedImage
 
 POSITION = "/camera/position"
 ORIENTATION = "/camera/orientation"
 INTRINSICS = "/camera/intrinsics"
+CAMERA_HEIGHT_ABOVE_GROUND_M = 1.60
 
 
 class ValueSource(TypedDict, total=False):
@@ -36,6 +40,7 @@ class ValueSource(TypedDict, total=False):
     source: Literal["override", "exif", "derived"]
     input_paths: list[str]
     exif_tags: list[str]
+    dataset: str
 
 
 @dataclass(frozen=True)
@@ -215,20 +220,15 @@ def _resolve_intrinsics(
 
 
 def resolve_camera(
-    overrides: CameraOverrides, image: NormalizedImage
+    overrides: CameraOverrides,
+    image: NormalizedImage,
+    *,
+    ground_elevation_at: Callable[[float, float], float],
 ) -> ResolvedCamera:
-    """Resolve every required camera value or report all missing values."""
+    """Resolve camera values and sample terrain after validating other inputs."""
     missing: list[FieldError] = []
     horizontal = _resolve_horizontal(overrides.position, image.camera_exif, missing)
     elevation_override = overrides.position.elevation
-    elevation = _resolve(
-        f"{POSITION}/elevation/value_m",
-        elevation_override.value_m,
-        None,
-        missing,
-        "Provide the optical-centre elevation in DHHN2016 NHN. "
-        "Raw GPS altitude does not establish this datum.",
-    )
     angles = {}
     for field, hint in (
         ("heading_deg", "Provide a true-north heading or usable EXIF image direction."),
@@ -254,30 +254,52 @@ def resolve_camera(
             "Camera parameters could not be resolved from overrides and EXIF.",
             errors=missing,
         )
-    assert elevation is not None and intrinsics is not None
+    assert intrinsics is not None
 
     coordinates = {axis: value.number for axis, value in horizontal.items()}
+    elevation_m = elevation_override.value_m
+    elevation_source: ValueSource
+    if elevation_m is None:
+        ground_elevation_m = ground_elevation_at(
+            coordinates["easting_m"], coordinates["northing_m"]
+        )
+        elevation_m = ground_elevation_m + CAMERA_HEIGHT_ABOVE_GROUND_M
+        elevation_data = {
+            "value_m": elevation_m,
+            "datum": VERTICAL_DATUM,
+            "source": "backend_model",
+        }
+        elevation_source = {**_derived(*horizontal.values()), "dataset": DGM_DATASET}
+    else:
+        elevation_data = elevation_override.model_dump(exclude_none=True)
+        elevation_source = {
+            "source": "override",
+            "input_paths": [f"{POSITION}/elevation/value_m"],
+        }
     orientation = {field: value.number for field, value in angles.items()}
-    position = ProjectedPosition(**coordinates, elevation_m=elevation.number)
+    position = ProjectedPosition(**coordinates, elevation_m=elevation_m)
     projection = CameraProjection(**orientation, intrinsics=intrinsics)
     used: dict[str, dict[str, object]] = {
         "position": {
             **coordinates,
-            "elevation": elevation_override.model_dump(exclude_none=True),
+            "elevation": elevation_data,
         },
         "orientation": {**orientation, "north_reference": "true"},
         "intrinsics": {name: getattr(intrinsics, name) for name in intrinsic_origins},
     }
     sources = {
         **{f"/position/{axis}": value.origin for axis, value in horizontal.items()},
-        "/position/elevation/value_m": elevation.origin,
+        "/position/elevation/value_m": elevation_source,
         **{f"/orientation/{field}": value.origin for field, value in angles.items()},
         **{
             f"/intrinsics/{field}": origin
             for field, origin in intrinsic_origins.items()
         },
     }
-    if elevation_override.uncertainty_m is not None:
+    if (
+        elevation_override.value_m is not None
+        and elevation_override.uncertainty_m is not None
+    ):
         sources["/position/elevation/uncertainty_m"] = {
             "source": "override",
             "input_paths": [f"{POSITION}/elevation/uncertainty_m"],

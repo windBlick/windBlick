@@ -185,11 +185,11 @@ class BaseElevation(_ParametersModel):
 
 
 class TurbinePosition(_ParametersModel):
-    """EPSG:25832 tower base coordinates with DHHN2016 elevation."""
+    """EPSG:25832 tower base coordinates with optional legacy height metadata."""
 
     easting_m: Number
     northing_m: Number
-    elevation: BaseElevation
+    elevation: BaseElevation | None = None
 
 
 class TurbineSource(_ParametersModel):
