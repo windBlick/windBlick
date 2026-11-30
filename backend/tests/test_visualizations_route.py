@@ -96,7 +96,12 @@ def _parts(
 
 
 def _jpeg_with_camera_exif(
-    *, orientation: int = 1, north_reference: str = "T", datum: str | None = "WGS-84"
+    *,
+    orientation: int = 1,
+    north_reference: str = "T",
+    datum: str | None = "WGS-84",
+    gps_date: str | None = None,
+    equivalent_focal_length: int | None = None,
 ) -> bytes:
     size = (100, 80)
     exif = Image.Exif()
@@ -114,8 +119,10 @@ def _jpeg_with_camera_exif(
     }
     if datum is not None:
         gps[ExifTags.GPS.GPSMapDatum] = datum
+    if gps_date is not None:
+        gps[ExifTags.GPS.GPSDateStamp] = gps_date
     exif[ExifTags.IFD.GPSInfo] = gps
-    exif[ExifTags.IFD.Exif] = {
+    camera = {
         ExifTags.Base.FocalLength: IFDRational(10),
         ExifTags.Base.ExifImageWidth: size[0],
         ExifTags.Base.ExifImageHeight: size[1],
@@ -123,6 +130,10 @@ def _jpeg_with_camera_exif(
         ExifTags.Base.FocalPlaneYResolution: IFDRational(400),
         ExifTags.Base.FocalPlaneResolutionUnit: 3,
     }
+    if equivalent_focal_length is not None:
+        camera[ExifTags.Base.FocalLengthIn35mmFilm] = equivalent_focal_length
+        camera[ExifTags.Base.DigitalZoomRatio] = IFDRational(121, 100)
+    exif[ExifTags.IFD.Exif] = camera
     return _raster(size, fmt="JPEG", exif=exif)
 
 
@@ -274,6 +285,67 @@ def test_zero_heading_overrides_nonzero_exif_and_null_is_invalid(
     invalid = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
     assert invalid.status_code == 422
     assert invalid.json()["errors"][0]["path"] == "/camera/orientation/heading_deg"
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_magnetic_heading_and_35mm_fov_fallback(
+    client: TestClient, parameters: Parameters, override: bool
+) -> None:
+    image = _jpeg_with_camera_exif(
+        north_reference="M", gps_date="2026:11:19", equivalent_focal_length=50
+    )
+    camera = parameters["camera"]
+    if override:
+        camera["intrinsics"] = {"horizontal_fov_deg": 90}
+    else:
+        camera["orientation"].pop("heading_deg")
+        camera.pop("intrinsics")
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200
+    result = response.json()
+    used = result["camera_used"]
+    sources = result["camera_value_sources"]
+    warnings = {warning["code"] for warning in result["warnings"]}
+    if override:
+        assert used["orientation"]["heading_deg"] == 0
+        assert used["intrinsics"]["fx_px"] == pytest.approx(50)
+        assert "EXIF_MAGNETIC_HEADING_CORRECTED" not in warnings
+        assert "EXIF_APPROXIMATE_FOV" not in warnings
+    else:
+        assert used["orientation"]["heading_deg"] == pytest.approx(20.96, abs=0.01)
+        assert used["intrinsics"]["fx_px"] == pytest.approx(147.99, abs=0.01)
+        assert sources["/orientation/heading_deg"]["source"] == "derived"
+        assert "GPSDateStamp" in sources["/orientation/heading_deg"]["exif_tags"]
+        assert "FocalLengthIn35mmFilm" in sources["/intrinsics/fx_px"]["exif_tags"]
+        assert {"EXIF_MAGNETIC_HEADING_CORRECTED", "EXIF_APPROXIMATE_FOV"} <= warnings
+
+
+def test_magnetic_heading_without_model_date_is_unresolved(
+    client: TestClient, parameters: Parameters
+) -> None:
+    image = _jpeg_with_camera_exif(north_reference="M", gps_date="2099:11:19")
+    parameters["camera"]["orientation"].pop("heading_deg")
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/camera/orientation/heading_deg"
+
+
+def test_35mm_fov_uses_the_normalized_raster(
+    client: TestClient, parameters: Parameters
+) -> None:
+    image = _jpeg_with_camera_exif(orientation=6, equivalent_focal_length=50)
+    parameters["camera"]["intrinsics"] = {"kind": "horizontal_fov"}
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["image"]["width_px"] == 80
+    assert result["camera_used"]["intrinsics"]["fx_px"] == pytest.approx(
+        147.99, abs=0.01
+    )
+    assert (
+        "Orientation"
+        in result["camera_value_sources"]["/intrinsics/fx_px"]["exif_tags"]
+    )
 
 
 @pytest.mark.parametrize(
