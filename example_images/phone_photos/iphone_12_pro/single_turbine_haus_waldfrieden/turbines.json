@@ -1,0 +1,24 @@
+{
+  "api_version": "0.1",
+  "turbines": [
+    {
+      "id": "WEA_2368",
+      "position": {
+        "easting_m": 374984.0,
+        "northing_m": 5745030.0
+      },
+      "hub_height_m": 40,
+      "rotor_diameter_m": 21,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "WEA_2368",
+        "unit_id": "WEA_2368",
+        "data_as_of": "2026-07-01",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    }
+  ]
+}
