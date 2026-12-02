@@ -72,7 +72,7 @@ def test_render_tower_and_three_blades_on_photo_copy(
     assert result.turbines[0].outcome == "drawn"
     assert result.turbines[0].projected_hub_px == pytest.approx((50, 20))
     assert result.image.size == photo.size
-    for pixel in [(50, 50), (50, 20), (50, 10), (59, 25), (41, 25)]:
+    for pixel in [(49, 50), (50, 50), (51, 50), (50, 20), (50, 10), (59, 25), (41, 25)]:
         assert result.image.getpixel(pixel) == BLUE
     assert result.image.getpixel((0, 0)) == (255, 255, 255)
     assert photo.tobytes() == original_pixels
@@ -85,6 +85,22 @@ def test_render_tower_and_three_blades_on_photo_copy(
             assert decoded.format == "PNG"
             assert not decoded.getexif()
             assert decoded.tobytes() == result.image.tobytes()
+
+
+def test_rotor_shows_its_full_face_to_an_observer_west_of_the_turbine(
+    camera: CameraProjection, local_frame: LocalFrame
+) -> None:
+    result = render_turbine_overlay(
+        Image.new("RGB", RASTER_SIZE, "white"),
+        camera=camera.with_heading(90),
+        local_frame=local_frame,
+        turbines=[placement(east_m=100, north_m=0)],
+    )
+
+    assert result.turbines[0].outcome == "drawn"
+    assert result.turbines[0].projected_hub_px == pytest.approx((50, 20), abs=0.01)
+    assert result.image.getpixel((41, 25)) == BLUE
+    assert result.image.getpixel((59, 25)) == BLUE
 
 
 def test_partly_visible_turbine_is_drawn_to_the_image_edge(
@@ -132,6 +148,33 @@ def test_rejects_intrinsics_for_a_different_raster(
             local_frame=local_frame,
             turbines=[placement()],
         )
+
+
+def test_clip_polygon_that_covers_the_image_without_vertices_inside(
+    camera: CameraProjection,
+) -> None:
+    polygon = ((-10, -10, 10), (10, -10, 10), (10, 10, 10), (-10, 10, 10))
+
+    pixels = camera.clip_and_project_polygon(polygon)
+    assert len(pixels) == 4
+    for corner in ((0, 0), (100, 0), (100, 100), (0, 100)):
+        assert any(pixel == pytest.approx(corner, abs=1e-9) for pixel in pixels)
+    assert (
+        camera.clip_and_project_polygon(
+            tuple((right, down, -depth) for right, down, depth in polygon)
+        )
+        == ()
+    )
+
+
+def test_clip_polygon_crossing_the_camera_plane(camera: CameraProjection) -> None:
+    polygon = ((-10, -5, -1), (5, -5, 10), (5, 5, 10), (-10, 5, -1))
+    pixels = camera.clip_and_project_polygon(polygon)
+
+    assert len(pixels) >= 4
+    assert min(x for x, _ in pixels) == pytest.approx(0)
+    assert max(x for x, _ in pixels) == pytest.approx(100)
+    assert all(0 <= y <= 100 for _, y in pixels)
 
 
 @pytest.mark.parametrize(

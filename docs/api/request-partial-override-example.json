@@ -6,12 +6,7 @@
       "name": "Illustrative approved turbine",
       "position": {
         "easting_m": 397964.41,
-        "northing_m": 5774319.995,
-        "elevation": {
-          "value_m": 60,
-          "datum": "DHHN2016_NHN",
-          "source": "fixture"
-        }
+        "northing_m": 5774319.995
       },
       "hub_height_m": 162,
       "rotor_diameter_m": 175,
@@ -29,12 +24,7 @@
       "id": "turbine-2",
       "position": {
         "easting_m": 398105.923,
-        "northing_m": 5774539.617,
-        "elevation": {
-          "value_m": 62,
-          "datum": "DHHN2016_NHN",
-          "source": "fixture"
-        }
+        "northing_m": 5774539.617
       },
       "hub_height_m": 140,
       "rotor_diameter_m": 150,
@@ -54,7 +44,9 @@
       "easting_m": 397256.664
     },
     "orientation": {
-      "heading_deg": 45
+      "heading_deg": 45,
+      "pitch_deg": 0,
+      "roll_deg": 0
     },
     "intrinsics": {
       "focal_length_mm": 6

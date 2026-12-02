@@ -1,11 +1,15 @@
 """Zero-skew pinhole camera model for a normalized image raster."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 
 # Keep the perspective divide away from the camera plane.
 NEAR_DEPTH_M = 1e-6
+
+type PixelPoint = tuple[float, float]
+type PixelSegment = tuple[PixelPoint, PixelPoint]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,6 +142,23 @@ class CameraProjection:
             -sin_roll * right + cos_roll * down for right, down in unrolled_axes
         )
         self._intrinsics = intrinsics
+        self._heading_deg = heading_deg
+        self._pitch_deg = pitch_deg
+        self._roll_deg = roll_deg
+
+    @property
+    def heading_deg(self) -> float:
+        """Return the viewing azimuth in degrees clockwise from true north."""
+        return self._heading_deg
+
+    def with_heading(self, heading_deg: float) -> "CameraProjection":
+        """Build a projection with a different azimuth in [0, 360) degrees."""
+        return CameraProjection(
+            heading_deg=heading_deg,
+            pitch_deg=self._pitch_deg,
+            roll_deg=self._roll_deg,
+            intrinsics=self._intrinsics,
+        )
 
     def to_camera(
         self, point_enu_m: tuple[float, float, float]
@@ -182,11 +203,33 @@ class CameraProjection:
         """Return the normalized raster's width and height in pixels."""
         return self._intrinsics.width_px, self._intrinsics.height_px
 
+    def _frustum_margins(self, point: tuple[float, float, float]) -> tuple[float, ...]:
+        right, down, depth = point
+        intrinsics = self._intrinsics
+        width, height = self.image_size
+        # Multiply image bounds by depth to clip before perspective division.
+        x = intrinsics.fx_px * right + intrinsics.cx_px * depth
+        y = intrinsics.fy_px * down + intrinsics.cy_px * depth
+        return (
+            depth - NEAR_DEPTH_M,
+            x,
+            (width - 1) * depth - x,
+            y,
+            (height - 1) * depth - y,
+        )
+
+    def _project_clipped_point(self, point: tuple[float, float, float]) -> PixelPoint:
+        right, down, depth = point
+        width, height = self.image_size
+        x, y = self._pixel_at_depth(right, down, max(NEAR_DEPTH_M, depth))
+        # Round-off can leave clipped endpoints slightly outside the raster.
+        return max(0.0, min(width - 1, x)), max(0.0, min(height - 1, y))
+
     def clip_and_project_segment(
         self,
         start_camera_m: tuple[float, float, float],
         end_camera_m: tuple[float, float, float],
-    ) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    ) -> PixelSegment | None:
         """Clip a camera-space segment and return its pixel endpoints, if visible.
 
         Input axes are right/down/forward in metres. Clip before dividing by
@@ -195,25 +238,11 @@ class CameraProjection:
         """
         if not all(math.isfinite(value) for value in (*start_camera_m, *end_camera_m)):
             raise ValueError("Camera-space segment endpoints must be finite")
-        intrinsics = self._intrinsics
-        width, height = self.image_size
-
-        def plane_margins(point: tuple[float, float, float]) -> tuple[float, ...]:
-            right, down, depth = point
-            # Multiplying the image bounds by depth avoids dividing at the plane.
-            x = intrinsics.fx_px * right + intrinsics.cx_px * depth
-            y = intrinsics.fy_px * down + intrinsics.cy_px * depth
-            return (
-                depth - NEAR_DEPTH_M,
-                x,
-                (width - 1) * depth - x,
-                y,
-                (height - 1) * depth - y,
-            )
-
         first, last = 0.0, 1.0
         for start_margin, end_margin in zip(
-            plane_margins(start_camera_m), plane_margins(end_camera_m), strict=True
+            self._frustum_margins(start_camera_m),
+            self._frustum_margins(end_camera_m),
+            strict=True,
         ):
             if start_margin < 0 and end_margin < 0:
                 return None
@@ -224,13 +253,59 @@ class CameraProjection:
             if first > last:
                 return None
 
-        def project_at(fraction: float) -> tuple[float, float]:
-            right, down, depth = (
-                (1 - fraction) * start + fraction * end
-                for start, end in zip(start_camera_m, end_camera_m, strict=True)
-            )
-            # Round-off can leave clipped endpoints slightly outside the raster.
-            x, y = self._pixel_at_depth(right, down, max(NEAR_DEPTH_M, depth))
-            return max(0.0, min(width - 1, x)), max(0.0, min(height - 1, y))
+        return (
+            self._project_clipped_point(
+                _interpolate(start_camera_m, end_camera_m, first)
+            ),
+            self._project_clipped_point(
+                _interpolate(start_camera_m, end_camera_m, last)
+            ),
+        )
 
-        return project_at(first), project_at(last)
+    def clip_and_project_polygon(
+        self, vertices_camera_m: Sequence[tuple[float, float, float]]
+    ) -> tuple[PixelPoint, ...]:
+        """Clip a convex polygon in camera-space metres to normalized image pixels.
+
+        Vertices are in perimeter order, with right/down/forward axes.
+        Return an empty tuple for an invisible polygon and raise ValueError
+        for a non-finite vertex.
+        """
+        if not all(
+            math.isfinite(value) for vertex in vertices_camera_m for value in vertex
+        ):
+            raise ValueError("Camera-space polygon vertices must be finite")
+
+        vertices = list(vertices_camera_m)
+        # Sutherland-Hodgman clipping against the near plane and four image edges.
+        for plane in range(5):
+            if len(vertices) < 3:
+                return ()
+            clipped = []
+            previous = vertices[-1]
+            previous_margin = self._frustum_margins(previous)[plane]
+            for current in vertices:
+                margin = self._frustum_margins(current)[plane]
+                if (previous_margin >= 0) != (margin >= 0):
+                    fraction = previous_margin / (previous_margin - margin)
+                    clipped.append(_interpolate(previous, current, fraction))
+                if margin >= 0:
+                    clipped.append(current)
+                previous, previous_margin = current, margin
+            vertices = clipped
+
+        return (
+            tuple(self._project_clipped_point(vertex) for vertex in vertices)
+            if len(vertices) >= 3
+            else ()
+        )
+
+
+def _interpolate(
+    start: tuple[float, float, float], end: tuple[float, float, float], fraction: float
+) -> tuple[float, float, float]:
+    right, down, depth = (
+        (1 - fraction) * first + fraction * last
+        for first, last in zip(start, end, strict=True)
+    )
+    return right, down, depth

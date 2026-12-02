@@ -1,0 +1,34 @@
+{
+  "api_version": "0.1",
+  "camera": {
+    "position": {
+      "elevation": {
+        "value_m": 68.41
+      }
+    },
+    "orientation": {
+      "roll_deg": 0,
+      "pitch_deg": 0
+    }
+  },
+  "assume_turbines_in_frame": true,
+  "turbines": [
+    {
+      "id": "SEE942846401446",
+      "status": "operating",
+      "position": {
+        "easting_m": 399950.864003,
+        "northing_m": 5758216.946996
+      },
+      "hub_height_m": 91,
+      "rotor_diameter_m": 117,
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE942846401446",
+        "retrieved_at": "2026-11-28T11:09:12Z",
+        "raw_status": "In Betrieb"
+      }
+    }
+  ]
+}
