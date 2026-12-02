@@ -1,17 +1,42 @@
 """Interpret EXIF camera values that have a supported frame and unit."""
 
+import io
 import math
 import struct
+import warnings
 from dataclasses import dataclass
 from datetime import date
 from numbers import Real
 
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, TiffImagePlugin
 from pygeomag import GeoMag
 from pygeomag.time import calculate_decimal_year
 
 GPS = ExifTags.GPS
 TAG = ExifTags.Base
+
+APPLE_MAKER_NOTE_HEADER = b"Apple iOS\x00"
+APPLE_MAKER_NOTE_IFD_OFFSET = 14  # header (10) + version (2) + byte order (2)
+APPLE_ACCELERATION_VECTOR_TAG = 0x0008
+# Apple's vector is gravity in g. A norm far from 1 means the phone was
+# accelerating, so the vector no longer indicates "down".
+GRAVITY_NORM_RANGE = (0.9, 1.1)
+# Beyond this pitch the roll about the optical axis is numerically meaningless.
+MAX_PITCH_FOR_ROLL_DEG = 85.0
+# Roll is only derived when gravity lies this close to one in-plane device axis.
+# Near 45 degrees the dominant axis, and so the image orientation, is ambiguous.
+INFERRED_ROLL_LIMIT_DEG = 30.0
+# For a rear camera held in each EXIF orientation: image-right and image-down
+# as unit vectors in the Apple device frame (x right, y toward the top of the
+# phone in portrait, z out of the screen). Orientation 6 is upright portrait.
+APPLE_REAR_IMAGE_AXES: dict[
+    int, tuple[tuple[float, float, float], tuple[float, float, float]]
+] = {
+    1: ((0, -1, 0), (-1, 0, 0)),
+    3: ((0, 1, 0), (1, 0, 0)),
+    6: ((1, 0, 0), (0, -1, 0)),
+    8: ((-1, 0, 0), (0, 1, 0)),
+}
 
 
 @dataclass(frozen=True)
@@ -30,6 +55,8 @@ class CameraExif:
     longitude_deg: ExifValue | None = None
     latitude_deg: ExifValue | None = None
     heading_deg: ExifValue | None = None
+    pitch_deg: ExifValue | None = None
+    roll_deg: ExifValue | None = None
     focal_length_mm: ExifValue | None = None
     sensor_width_mm: ExifValue | None = None
     sensor_height_mm: ExifValue | None = None
@@ -223,6 +250,125 @@ def _horizontal_fov(
     )
 
 
+def _apple_acceleration_vector(
+    maker_note: object,
+) -> tuple[float, float, float] | None:
+    """Read Apple's AccelerationVector (gravity in g, device frame) from a MakerNote.
+
+    Offsets inside the note are relative to its first byte, which matches
+    loading the IFD with Pillow from a stream that holds only the note.
+    """
+    if not isinstance(maker_note, bytes) or not maker_note.startswith(
+        APPLE_MAKER_NOTE_HEADER
+    ):
+        return None
+    byte_order = maker_note[12:14]
+    if byte_order == b"MM":
+        header = b"MM\x00*" + APPLE_MAKER_NOTE_IFD_OFFSET.to_bytes(4, "big")
+    elif byte_order == b"II":
+        header = b"II*\x00" + APPLE_MAKER_NOTE_IFD_OFFSET.to_bytes(4, "little")
+    else:
+        return None
+    stream = io.BytesIO(maker_note)
+    stream.seek(APPLE_MAKER_NOTE_IFD_OFFSET)
+    try:
+        directory = TiffImagePlugin.ImageFileDirectory_v2(ifh=header)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            directory.load(stream)
+        raw = directory.get(APPLE_ACCELERATION_VECTOR_TAG)
+    except (OSError, ValueError, TypeError, SyntaxError, struct.error):
+        return None
+    if not isinstance(raw, tuple) or len(raw) != 3:
+        return None
+    components = tuple(_number(component) for component in raw)
+    if any(component is None for component in components):
+        return None
+    return components  # type: ignore[return-value]
+
+
+def _apple_pose(
+    exif: Image.Exif,
+    camera: dict[int, object],
+    size: tuple[int, int],
+    orientation: int,
+) -> tuple[ExifValue | None, ExifValue | None]:
+    """Derive rear-camera pitch and roll in degrees from Apple's gravity vector.
+
+    Pitch is positive when the optical axis points above the horizon. Roll is
+    positive when image-right turns toward image-down (project convention).
+    Return (None, None) for non-Apple files, front cameras, or a vector that does
+    not look like gravity at rest. Pitch depends only on the vector. Roll also
+    needs the image axes, so it is omitted for mirrored orientations and for a
+    stored raster whose shape contradicts the orientation tag.
+    """
+    make = _text(exif.get(TAG.Make))
+    lens = _text(camera.get(TAG.LensModel)) or ""
+    if make != "APPLE" or "FRONT" in lens:
+        return None, None
+    vector = _apple_acceleration_vector(camera.get(TAG.MakerNote))
+    if vector is None:
+        return None, None
+    norm = math.sqrt(math.sumprod(vector, vector))
+    if not GRAVITY_NORM_RANGE[0] <= norm <= GRAVITY_NORM_RANGE[1]:
+        return None, None
+    down = tuple(component / norm for component in vector)
+    # The rear camera looks along -z of the device frame, so the sine of the
+    # pitch is the gravity component along +z.
+    pitch_deg = math.degrees(math.asin(max(-1.0, min(1.0, down[2]))))
+    tags = ("AccelerationVector", "Make")
+    pitch = ExifValue(pitch_deg, tags, derived=True)
+    if abs(pitch_deg) > MAX_PITCH_FOR_ROLL_DEG:
+        return pitch, None
+    # The sensor raster is landscape, so orientations 1 and 3 need a wide stored
+    # image and 6 and 8 a tall one. A re-saved or resized file can keep the tag
+    # while its pixels were already rotated. The axis table is then wrong.
+    width, height = size
+    tag_matches_raster = orientation in APPLE_REAR_IMAGE_AXES and (
+        orientation in (6, 8)
+    ) == (height > width)
+    if tag_matches_raster:
+        right, image_down = APPLE_REAR_IMAGE_AXES[orientation]
+        # A tag whose "down" axis points away from gravity is contradicted.
+        if math.sumprod(image_down, down) > 0:
+            roll_deg = _roll_deg(down, right, image_down)
+            return pitch, ExifValue(roll_deg, (*tags, "Orientation"), derived=True)
+    # Orientation is unusable or contradicts gravity. Photo apps keep the
+    # upright image's "down" aligned with the dominant in-plane gravity axis, so
+    # infer the axes from the vector. The absent "Orientation" tag marks this.
+    # Unmirrored images only: the table below has no mirrored entries.
+    if orientation in (2, 4, 5, 7):
+        return pitch, None
+    for right, image_down in APPLE_REAR_IMAGE_AXES.values():
+        if _is_dominant_down(down, image_down):
+            return pitch, ExifValue(
+                _roll_deg(down, right, image_down), tags, derived=True
+            )
+    return pitch, None
+
+
+def _roll_deg(
+    down: tuple[float, ...],
+    right: tuple[float, float, float],
+    image_down: tuple[float, float, float],
+) -> float:
+    """Roll in degrees: the angle of gravity from image-down toward image-right."""
+    return math.degrees(
+        math.atan2(math.sumprod(right, down), math.sumprod(image_down, down))
+    )
+
+
+def _is_dominant_down(
+    down: tuple[float, ...], image_down: tuple[float, float, float]
+) -> bool:
+    """Check that gravity lies within the roll limit of this image-down axis."""
+    along = math.sumprod(image_down, down)
+    across = math.sqrt(max(0.0, math.sumprod(down[:2], down[:2]) - along**2))
+    return along > 0 and across <= along * math.tan(
+        math.radians(INFERRED_ROLL_LIMIT_DEG)
+    )
+
+
 def read_camera_exif(
     exif: Image.Exif, *, size: tuple[int, int], orientation: int
 ) -> CameraExif:
@@ -247,10 +393,13 @@ def read_camera_exif(
     latitude = _coordinate(
         gps, GPS.GPSLatitude, GPS.GPSLatitudeRef, limit=90, positive="N", negative="S"
     )
+    pitch, roll = _apple_pose(exif, camera, size, orientation)
     return CameraExif(
         longitude_deg=longitude,
         latitude_deg=latitude,
         heading_deg=_viewing_heading(gps, orientation, longitude, latitude),
+        pitch_deg=pitch,
+        roll_deg=roll,
         focal_length_mm=focal,
         sensor_width_mm=width,
         sensor_height_mm=height,

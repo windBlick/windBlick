@@ -239,6 +239,16 @@ def render_visualization(
                 "message": "Field of view was estimated from the 35 mm equivalent.",
             }
         )
+    roll_tags = camera.sources["/orientation/roll_deg"].get("exif_tags", [])
+    if "AccelerationVector" in roll_tags and "Orientation" not in roll_tags:
+        warnings.append(
+            {
+                "code": "EXIF_ROLL_INFERRED_FROM_GRAVITY",
+                "message": "Roll was inferred from the phone's gravity vector "
+                "because the photo's orientation tag is unusable. Check that "
+                "vertical objects look upright.",
+            }
+        )
     camera_used = camera.used
     camera_sources = camera.sources
     if heading_offset is not None:
