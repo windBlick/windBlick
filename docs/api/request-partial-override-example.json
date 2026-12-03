@@ -5,13 +5,8 @@
       "id": "turbine-1",
       "name": "Illustrative approved turbine",
       "position": {
-        "longitude_deg": 7.51,
-        "latitude_deg": 52.11,
-        "elevation": {
-          "value_m": 60,
-          "datum": "DHHN2016_NHN",
-          "source": "fixture"
-        }
+        "easting_m": 397964.41,
+        "northing_m": 5774319.995
       },
       "hub_height_m": 162,
       "rotor_diameter_m": 175,
@@ -28,13 +23,8 @@
     {
       "id": "turbine-2",
       "position": {
-        "longitude_deg": 7.512,
-        "latitude_deg": 52.112,
-        "elevation": {
-          "value_m": 62,
-          "datum": "DHHN2016_NHN",
-          "source": "fixture"
-        }
+        "easting_m": 398105.923,
+        "northing_m": 5774539.617
       },
       "hub_height_m": 140,
       "rotor_diameter_m": 150,
@@ -50,8 +40,13 @@
   ],
   "reference_points": [],
   "camera": {
+    "position": {
+      "easting_m": 397256.664
+    },
     "orientation": {
-      "heading_deg": 45
+      "heading_deg": 45,
+      "pitch_deg": 0,
+      "roll_deg": 0
     },
     "intrinsics": {
       "focal_length_mm": 6
@@ -62,6 +57,9 @@
       "source": "user_input"
     },
     "/camera/intrinsics/focal_length_mm": {
+      "source": "user_input"
+    },
+    "/camera/position/easting_m": {
       "source": "user_input"
     }
   }
