@@ -4,7 +4,8 @@ import AppIcon from '../components/AppIcon.vue'
 import CompareSlider from '../components/preview/CompareSlider.vue'
 import { useSessionStore } from '../stores/session'
 import { resultImageUrl } from '../api/visualizations'
-import type { CameraValueSource } from '../types'
+import { epsg25832ToWgs84 } from '../lib/geo'
+import type { CameraValueSource, TurbineOutcome } from '../types'
 
 const session = useSessionStore()
 const res = computed(() => session.result!)
@@ -28,19 +29,57 @@ const otherWarnings = computed(() =>
   ),
 )
 
-const sourceLabel = (s: CameraValueSource | undefined) =>
-  s?.source === 'exif' ? 'from photo' : s?.source === 'override' ? 'entered' : s?.source === 'derived' ? 'calculated' : '—'
+const sourceLabel = (s: CameraValueSource | undefined) => {
+  if (!s) return '—'
+  if (s.dataset === 'nrw_dgm1') return 'NRW DGM1 (+1.6 m)'
+  if (s.source === 'exif') return 'from photo (EXIF)'
+  if (s.source === 'override') return 'entered'
+  if (s.source === 'derived') return 'calculated'
+  return '—'
+}
+
+const outcomeLabel: Record<TurbineOutcome, string> = {
+  drawn: 'Drawn in photo',
+  outside_frame: 'Outside frame',
+  behind_camera: 'Behind camera',
+}
 
 const cameraRows = computed(() => {
   const c = res.value.camera_used
   const src = res.value.camera_value_sources
+  const wgs = epsg25832ToWgs84(c.position)
   const hfov = (2 * Math.atan(res.value.image.width_px / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
   return [
-    { label: 'Position', value: `${c.position.latitude_deg.toFixed(5)}, ${c.position.longitude_deg.toFixed(5)}`, source: sourceLabel(src['/position/latitude_deg']) },
-    { label: 'Elevation', value: `${c.position.elevation.value_m.toFixed(1)} m NHN`, source: sourceLabel(src['/position/elevation/value_m']) },
-    { label: 'Heading', value: `${c.orientation.heading_deg.toFixed(1)}°`, source: sourceLabel(src['/orientation/heading_deg']) },
-    { label: 'Pitch / roll', value: `${c.orientation.pitch_deg.toFixed(1)}° / ${c.orientation.roll_deg.toFixed(1)}°`, source: sourceLabel(src['/orientation/pitch_deg']) },
-    { label: 'Field of view', value: `${hfov.toFixed(1)}°`, source: sourceLabel(src['/intrinsics/fx_px']) },
+    {
+      label: 'Position (WGS84)',
+      value: `${wgs.lat.toFixed(5)}, ${wgs.lon.toFixed(5)}`,
+      source: sourceLabel(src['/position/easting_m'] ?? src['/position/northing_m']),
+    },
+    {
+      label: 'Position (EPSG:25832)',
+      value: `E ${c.position.easting_m.toFixed(1)} m, N ${c.position.northing_m.toFixed(1)} m`,
+      source: sourceLabel(src['/position/easting_m'] ?? src['/position/northing_m']),
+    },
+    {
+      label: 'Elevation',
+      value: `${c.position.elevation.value_m.toFixed(1)} m NHN`,
+      source: sourceLabel(src['/position/elevation/value_m']),
+    },
+    {
+      label: 'Heading',
+      value: `${c.orientation.heading_deg.toFixed(1)}°`,
+      source: sourceLabel(src['/orientation/heading_deg']),
+    },
+    {
+      label: 'Pitch / roll',
+      value: `${c.orientation.pitch_deg.toFixed(1)}° / ${c.orientation.roll_deg.toFixed(1)}°`,
+      source: sourceLabel(src['/orientation/pitch_deg'] ?? src['/orientation/roll_deg']),
+    },
+    {
+      label: 'Field of view',
+      value: `${hfov.toFixed(1)}°`,
+      source: sourceLabel(src['/intrinsics/fx_px']),
+    },
   ]
 })
 
@@ -85,6 +124,24 @@ function download() {
       <p v-for="w in otherWarnings" :key="w.code + (w.turbine_id ?? '')" class="note">
         <AppIcon name="info" :size="16" /> {{ w.message }}
       </p>
+
+      <details class="used" open>
+        <summary>Turbine results ({{ res.turbines.length }})</summary>
+        <table>
+          <tbody>
+            <tr v-for="t in res.turbines" :key="t.id">
+              <th scope="row">{{ t.label }}</th>
+              <td>
+                <span class="outcome" :class="`outcome--${t.outcome}`">{{ outcomeLabel[t.outcome] }}</span>
+              </td>
+              <td class="used__src">
+                {{ t.status === 'operating' ? 'Operating' : 'Approved' }}
+                <template v-if="t.base_elevation"> · base {{ t.base_elevation.value_m.toFixed(1) }} m NHN</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
 
       <details class="used">
         <summary>Camera values used for this preview</summary>
@@ -168,6 +225,22 @@ function download() {
 }
 .used__src {
   color: var(--ink-500);
+}
+.outcome {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.outcome--drawn {
+  background: var(--green-50, #e6f4ec);
+  color: var(--green-900);
+}
+.outcome--outside_frame,
+.outcome--behind_camera {
+  background: var(--warning-bg);
+  color: var(--warning-ink);
 }
 .actions {
   display: flex;

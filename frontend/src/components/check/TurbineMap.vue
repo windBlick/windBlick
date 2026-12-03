@@ -2,7 +2,7 @@
 import L from 'leaflet'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { LatLon, Turbine } from '../../types'
-import { destination, distance } from '../../lib/geo'
+import { destination, distance, epsg25832ToWgs84 } from '../../lib/geo'
 import { TURBINE_SOURCE_IS_DEMO, getTurbinesInBbox } from '../../api/turbineSource'
 
 /**
@@ -27,6 +27,7 @@ let coneLayer: L.LayerGroup | null = null
 let cameraMarker: L.Marker | null = null
 let turbineLayer: L.LayerGroup | null = null
 let available: Turbine[] = []
+let wfsAbort: AbortController | null = null
 
 const turbineSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 12V3M12 12l7.8 4.5M12 12l-7.8 4.5M12 12v9"/></svg>`
 const cameraSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.2"/></svg>`
@@ -77,7 +78,7 @@ function drawCone() {
   const { lat, lon, headingDeg, fovDeg } = props.camera
   if (lat === null || lon === null || headingDeg === null) return
   const cam = { lat, lon }
-  const far = Math.max(0, ...props.selected.map((t) => distance(cam, { lat: t.position.latitude_deg, lon: t.position.longitude_deg })))
+  const far = Math.max(0, ...props.selected.map((t) => distance(cam, epsg25832ToWgs84(t.position))))
   const r = Math.max(1200, far * 1.2)
   const centre = destination(cam, headingDeg, r)
   const layers: L.Layer[] = [
@@ -117,7 +118,8 @@ function drawTurbines() {
       iconSize: isSelected ? [48, 72] : [26, 26],
       iconAnchor: isSelected ? [24, 24] : [13, 13],
     })
-    L.marker([t.position.latitude_deg, t.position.longitude_deg], { icon, riseOnHover: true, keyboard: true })
+    const { lat, lon } = epsg25832ToWgs84(t.position)
+    L.marker([lat, lon], { icon, riseOnHover: true, keyboard: true })
       .bindTooltip(
         `<strong>${escapeHtml(t.name ?? 'Unnamed turbine')}</strong><br>${statusText} · hub ${t.hub_height_m} m · rotor ⌀ ${t.rotor_diameter_m} m<br><em>${isSelected ? 'Click to remove' : 'Click to select'}</em>`,
         { direction: 'top', offset: [0, isSelected ? -26 : -12] },
@@ -129,20 +131,36 @@ function drawTurbines() {
 
 async function loadTurbines() {
   if (!map) return
+  wfsAbort?.abort()
+  if (map.getZoom() < 10) {
+    available = []
+    drawTurbines()
+    flash('Zoom in to load NRW wind turbines.')
+    return
+  }
+  const controller = new AbortController()
+  wfsAbort = controller
   const b = map.getBounds()
   try {
-    available = await getTurbinesInBbox({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() })
+    available = await getTurbinesInBbox(
+      { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() },
+      controller.signal,
+    )
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     console.warn('Turbine layer could not be loaded', err)
     available = []
-    flash('The turbine layer could not be loaded.')
+    flash('The NRW WFS turbine layer could not be loaded.')
   }
-  drawTurbines()
+  if (!controller.signal.aborted) drawTurbines()
 }
 
 function fitAll() {
   if (!map) return
-  const pts: [number, number][] = props.selected.map((t) => [t.position.latitude_deg, t.position.longitude_deg])
+  const pts: [number, number][] = props.selected.map((t) => {
+    const { lat, lon } = epsg25832ToWgs84(t.position)
+    return [lat, lon]
+  })
   if (props.camera.lat !== null && props.camera.lon !== null) pts.push([props.camera.lat, props.camera.lon])
   if (pts.length === 0) map.setView([props.fallbackCenter.lat, props.fallbackCenter.lon], 13)
   else if (pts.length === 1) map.setView(pts[0]!, 14)
@@ -177,6 +195,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  wfsAbort?.abort()
   window.clearTimeout(hintTimer)
   map?.remove()
   map = null

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AppIcon from '../AppIcon.vue'
 import type { Turbine } from '../../types'
-import { distance } from '../../lib/geo'
+import { distance, epsg25832ToWgs84 } from '../../lib/geo'
 
 /**
  * Selected turbines. Dimensions are read-only: they come from the WFS record
@@ -16,7 +16,7 @@ const emit = defineEmits<{ remove: [id: string] }>()
 
 const away = (t: Turbine) => {
   if (props.camera.lat === null || props.camera.lon === null) return null
-  const m = distance({ lat: props.camera.lat, lon: props.camera.lon }, { lat: t.position.latitude_deg, lon: t.position.longitude_deg })
+  const m = distance({ lat: props.camera.lat, lon: props.camera.lon }, epsg25832ToWgs84(t.position))
   return m >= 1000 ? `${(m / 1000).toFixed(2)} km away` : `${Math.round(m)} m away`
 }
 

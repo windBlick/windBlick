@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
+  CameraElevationOverride,
   CameraField,
   CameraOverrideForm,
   ExifHints,
@@ -37,6 +38,8 @@ export const CAMERA_FIELD_PATHS: Record<CameraField, string> = {
   horizontalFovDeg: '/camera/intrinsics/horizontal_fov_deg',
 }
 
+const isFiniteNumber = (v: number | null): v is number => typeof v === 'number' && Number.isFinite(v)
+
 /** Build the contract's `parameters` part: only explicitly set camera values are sent. */
 export function buildParameters(
   overrides: CameraOverrideForm,
@@ -48,29 +51,33 @@ export function buildParameters(
   const camera: NonNullable<VisualizationParameters['camera']> = {}
   const provenance: Record<string, FieldProvenance> = {}
 
-  if (o.latitude !== null || o.longitude !== null || o.elevationM !== null) {
-    camera.position = {}
-    if (o.longitude !== null) camera.position.longitude_deg = o.longitude
-    if (o.latitude !== null) camera.position.latitude_deg = o.latitude
-    if (o.elevationM !== null) {
-      camera.position.elevation = {
+  if (isFiniteNumber(o.latitude) || isFiniteNumber(o.longitude) || isFiniteNumber(o.elevationM)) {
+    const position: { longitude_deg?: number; latitude_deg?: number; elevation?: CameraElevationOverride } = {}
+    if (isFiniteNumber(o.longitude)) position.longitude_deg = o.longitude
+    if (isFiniteNumber(o.latitude)) position.latitude_deg = o.latitude
+    if (isFiniteNumber(o.elevationM)) {
+      position.elevation = {
         value_m: o.elevationM,
         datum: 'DHHN2016_NHN',
         source: overrideSource === 'fixture' ? 'fixture' : 'user_input',
       }
     }
+    camera.position = position
   }
-  if (o.headingDeg !== null || o.pitchDeg !== null || o.rollDeg !== null) {
-    camera.orientation = { north_reference: 'true' }
-    if (o.headingDeg !== null) camera.orientation.heading_deg = o.headingDeg
-    if (o.pitchDeg !== null) camera.orientation.pitch_deg = o.pitchDeg
-    if (o.rollDeg !== null) camera.orientation.roll_deg = o.rollDeg
+  if (isFiniteNumber(o.headingDeg) || isFiniteNumber(o.pitchDeg) || isFiniteNumber(o.rollDeg)) {
+    camera.orientation = {}
+    if (isFiniteNumber(o.headingDeg)) {
+      camera.orientation.heading_deg = o.headingDeg
+      camera.orientation.north_reference = 'true'
+    }
+    if (isFiniteNumber(o.pitchDeg)) camera.orientation.pitch_deg = o.pitchDeg
+    if (isFiniteNumber(o.rollDeg)) camera.orientation.roll_deg = o.rollDeg
   }
-  if (o.horizontalFovDeg !== null) {
+  if (isFiniteNumber(o.horizontalFovDeg)) {
     camera.intrinsics = { kind: 'horizontal_fov', horizontal_fov_deg: o.horizontalFovDeg }
   }
   for (const [field, path] of Object.entries(CAMERA_FIELD_PATHS) as [CameraField, string][]) {
-    if (o[field] !== null) provenance[path] = { source: overrideSource }
+    if (isFiniteNumber(o[field])) provenance[path] = { source: overrideSource }
   }
 
   if (Object.keys(camera).length) params.camera = camera

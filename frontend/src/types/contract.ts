@@ -6,7 +6,9 @@
  * with the contract; UI-only models live in ./index.ts.
  *
  * Conventions (from the contract):
- * - Coordinates: WGS84, named keys longitude_deg / latitude_deg.
+ * - Coordinates: ETRS89 / UTM zone 32N (EPSG:25832) easting_m / northing_m for
+ *   turbines and effective camera positions; camera position overrides also
+ *   accept WGS84 (EPSG:4326) longitude_deg / latitude_deg.
  * - Elevations: metres above NHN in DHHN2016 ("DHHN2016_NHN").
  * - Angles: degrees; heading clockwise from true north.
  * - Pixels: origin top-left of the backend-normalized image, x right, y down.
@@ -24,12 +26,29 @@ export interface Elevation {
   uncertainty_m?: number
 }
 
-export interface Coordinates {
+export interface ResolvedElevation extends Elevation {
+  dataset?: string
+}
+
+/** ETRS89 / UTM zone 32N (EPSG:25832) coordinates in metres. */
+export interface ProjectedCoordinates {
+  easting_m: number
+  northing_m: number
+}
+
+/** WGS84 (EPSG:4326) geographic coordinates in decimal degrees (camera input only). */
+export interface CameraGeographicCoordinates {
   longitude_deg: number
   latitude_deg: number
 }
 
-export interface Position extends Coordinates {
+/** Turbine position in EPSG:25832; legacy elevation is optional (backend uses NRW DGM1). */
+export interface Position extends ProjectedCoordinates {
+  elevation?: Elevation
+}
+
+/** Effective camera position returned by the backend in EPSG:25832 with resolved elevation. */
+export interface EffectivePosition extends ProjectedCoordinates {
   elevation: Elevation
 }
 
@@ -42,11 +61,17 @@ export interface CameraElevationOverride {
   uncertainty_m?: number
 }
 
-export interface CameraPositionOverride {
-  longitude_deg?: number
-  latitude_deg?: number
-  elevation?: CameraElevationOverride
-}
+export type CameraPositionOverride =
+  | {
+      easting_m?: number
+      northing_m?: number
+      elevation?: CameraElevationOverride
+    }
+  | {
+      longitude_deg?: number
+      latitude_deg?: number
+      elevation?: CameraElevationOverride
+    }
 
 export interface OrientationOverrides {
   heading_deg?: number
@@ -106,6 +131,7 @@ export interface VisualizationParameters {
   api_version: typeof API_VERSION
   image?: { width_px?: number; height_px?: number; orientation?: 'normalized'; captured_at?: string }
   camera?: CameraOverrides
+  assume_turbines_in_frame?: boolean
   turbines: Turbine[]
   /** JSON Pointer (into the parameters) → provenance. */
   provenance?: Record<string, FieldProvenance>
@@ -120,7 +146,7 @@ export interface PixelPoint {
 }
 
 export interface CameraUsed {
-  position: Position
+  position: EffectivePosition
   orientation: { heading_deg: number; pitch_deg: number; roll_deg: number }
   intrinsics: { fx_px: number; fy_px: number; cx_px: number; cy_px: number }
 }
@@ -129,6 +155,7 @@ export interface CameraValueSource {
   source: 'override' | 'exif' | 'derived'
   input_paths?: string[]
   exif_tags?: string[]
+  dataset?: string
 }
 
 export type TurbineOutcome = 'drawn' | 'outside_frame' | 'behind_camera'
@@ -138,6 +165,7 @@ export interface TurbineResult {
   label: string
   status: TurbineStatus
   source: TurbineSource
+  base_elevation?: ResolvedElevation
   outcome: TurbineOutcome
   style: { color_hex: string; category: 'uniform' | TurbineStatus }
   projected_hub_px?: PixelPoint
@@ -148,6 +176,9 @@ export interface ApiWarning {
   message: string
   path?: string
   turbine_id?: string
+  offset_m?: number
+  original_heading_deg?: number
+  offset_deg?: number
 }
 
 export interface VisualizationResponse {

@@ -62,13 +62,30 @@ const placeholder = computed<Record<CameraField, string>>(() => {
   return {
     latitude: e?.position ? `${e.position.lat.toFixed(5)} (from photo)` : 'Required',
     longitude: e?.position ? `${e.position.lon.toFixed(5)} (from photo)` : 'Required',
-    elevationM: 'Required',
-    headingDeg: h?.reference === 'true' ? `${Math.round(h.value)} (from photo)` : 'Required',
-    pitchDeg: 'Required',
-    rollDeg: 'Required',
-    horizontalFovDeg: 'Required',
+    elevationM: 'Auto (NRW DGM1 + 1.6 m)',
+    headingDeg: h?.reference === 'true' ? `${Math.round(h.value)} (from photo)` : h ? `${Math.round(h.value)} (magnetic EXIF)` : 'Required',
+    pitchDeg: 'From photo or enter (0 = level)',
+    rollDeg: 'From photo or enter (0 = level)',
+    horizontalFovDeg:
+      e?.focalLength35mm && props.photoSize
+        ? `≈ ${Math.round(approxHorizontalFov(e.focalLength35mm, props.photoSize))} (from photo)`
+        : 'From photo or enter',
   }
 })
+
+/** Resolve any backend JSON Pointer error matching a given camera form field. */
+function errorFor(key: CameraField): string | undefined {
+  const errs = props.fieldErrors
+  const direct = errs[CAMERA_FIELD_PATHS[key]]
+  if (direct) return direct
+  if (key === 'latitude') return errs['/camera/position/northing_m'] ?? errs['/camera/position']
+  if (key === 'longitude') return errs['/camera/position/easting_m'] ?? errs['/camera/position']
+  if (key === 'horizontalFovDeg') {
+    const intrKey = Object.keys(errs).find((p) => p === '/camera/intrinsics' || p.startsWith('/camera/intrinsics/'))
+    return intrKey ? errs[intrKey] : undefined
+  }
+  return undefined
+}
 
 const notes = computed(() => {
   const e = props.exif
@@ -128,19 +145,15 @@ function onInput(key: CameraField, e: Event) {
           :max="f.max"
           :value="overrides[f.key] ?? ''"
           :placeholder="placeholder[f.key]"
-          :aria-invalid="
-            !!fieldErrors[CAMERA_FIELD_PATHS[f.key]] || (f.key === 'horizontalFovDeg' && !!fieldErrors['/camera/intrinsics'])
-          "
-          :aria-describedby="fieldErrors[CAMERA_FIELD_PATHS[f.key]] ? `err-${f.key}` : undefined"
+          :aria-invalid="!!errorFor(f.key)"
+          :aria-describedby="errorFor(f.key) ? `err-${f.key}` : undefined"
           @change="onInput(f.key, $event)"
         />
-        <span v-if="fieldErrors[CAMERA_FIELD_PATHS[f.key]]" :id="`err-${f.key}`" class="field-error">
-          {{ fieldErrors[CAMERA_FIELD_PATHS[f.key]] }}
+        <span v-if="errorFor(f.key)" :id="`err-${f.key}`" class="field-error">
+          {{ errorFor(f.key) }}
         </span>
       </label>
     </div>
-
-    <p v-if="fieldErrors['/camera/intrinsics']" class="field-error">{{ fieldErrors['/camera/intrinsics'] }}</p>
 
     <ul v-if="notes.length" class="notes">
       <li v-for="n in notes" :key="n"><AppIcon name="info" :size="14" /> {{ n }}</li>
