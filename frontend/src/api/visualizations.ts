@@ -1,5 +1,5 @@
 import { VISUALIZATIONS_PATH, type VisualizationParameters, type VisualizationResponse } from '../types/contract'
-import { USE_MOCKS, postForm } from './client'
+import { postForm } from './client'
 
 /**
  * POST /api/v0/visualizations (docs/api-contract.md §2, §7).
@@ -11,12 +11,6 @@ export async function createVisualization(
   image: File,
   parameters: VisualizationParameters,
 ): Promise<VisualizationResponse> {
-  if (USE_MOCKS) {
-    // Loaded lazily so the mock backend is not part of production bundles.
-    const { mockCreateVisualization } = await import('./mocks/mockBackend')
-    return mockCreateVisualization(image, parameters)
-  }
-
   const form = new FormData()
   form.append('image', image, image.name)
   form.append(
@@ -29,5 +23,5 @@ export async function createVisualization(
 
 /** Data URL for displaying the rendered PNG from a response. */
 export function resultImageUrl(res: VisualizationResponse): string {
-  return `data:${res.image.mime_type};base64,${res.image.data}`
+  return `data:${res.image.mime_type || 'image/png'};base64,${res.image.data}`
 }

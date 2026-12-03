@@ -9,7 +9,12 @@ export default defineConfig(({ mode }) => {
     server: {
       // Forward /api to the FastAPI dev server so requests stay same-origin (no CORS setup needed).
       proxy: {
-        '/api': { target: env.VITE_BACKEND_URL || 'http://localhost:8000', changeOrigin: true },
+        '/api': { target: env.VITE_BACKEND_URL || 'http://127.0.0.1:8000', changeOrigin: true },
+        '/wfs': {
+          target: 'https://www.wfs.nrw.de',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/wfs/, ''),
+        },
       },
     },
   }

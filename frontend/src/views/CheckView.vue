@@ -17,9 +17,18 @@ const fallbackCenter = { lat: SAMPLE_CAMERA.latitude!, lon: SAMPLE_CAMERA.longit
 
 /** Errors not shown next to a specific field. */
 const generalErrors = computed(() => {
-  const shownPaths = new Set<string>([...Object.values(CAMERA_FIELD_PATHS), '/camera/intrinsics', '/turbines'])
+  const shownPaths = new Set<string>([
+    ...Object.values(CAMERA_FIELD_PATHS),
+    '/camera/position',
+    '/camera/position/easting_m',
+    '/camera/position/northing_m',
+    '/camera/intrinsics',
+    '/turbines',
+  ])
   return (session.problem?.problem.errors ?? []).filter(
-    (e) => !e.path || !(shownPaths.has(e.path) || /^\/turbines\/\d+/.test(e.path)),
+    (e) =>
+      !e.path ||
+      !(shownPaths.has(e.path) || e.path.startsWith('/camera/intrinsics/') || /^\/turbines\/\d+/.test(e.path)),
   )
 })
 
@@ -29,6 +38,17 @@ const bannerTitle = computed(() => {
       return 'Some camera values are missing'
     case 'VALIDATION_ERROR':
       return 'Some values need checking'
+    case 'TERRAIN_NO_DATA':
+      return 'No terrain elevation data available'
+    case 'TERRAIN_SERVICE_UNAVAILABLE':
+      return 'Terrain elevation service unavailable'
+    case 'RENDER_CAPACITY_EXCEEDED':
+      return 'Server is currently busy'
+    case 'INVALID_IMAGE':
+    case 'UNSUPPORTED_IMAGE_TYPE':
+    case 'IMAGE_TOO_LARGE':
+    case 'PIXEL_LIMIT_EXCEEDED':
+      return 'Photo could not be processed'
     case 'NETWORK_ERROR':
       return 'Server not reachable'
     default:

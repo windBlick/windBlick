@@ -8,7 +8,6 @@ import type { ProblemDetails } from '../types/contract'
  * served from a different origin than the API.
  */
 export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? ''
-export const USE_MOCKS: boolean = (import.meta.env.VITE_USE_MOCKS ?? 'true') !== 'false'
 
 /** An RFC 9457 problem returned by the API (or synthesised for transport failures). */
 export class ApiProblem extends Error {
