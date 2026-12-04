@@ -1,4 +1,4 @@
-"""Interpret EXIF camera values that have a supported frame and unit."""
+"""Interpret camera metadata with a supported frame and unit."""
 
 import io
 import math
@@ -7,6 +7,7 @@ import warnings
 from dataclasses import dataclass
 from datetime import date
 from numbers import Real
+from xml.etree import ElementTree
 
 from PIL import ExifTags, Image, TiffImagePlugin
 from pygeomag import GeoMag
@@ -14,6 +15,9 @@ from pygeomag.time import calculate_decimal_year
 
 GPS = ExifTags.GPS
 TAG = ExifTags.Base
+
+DJI_XMP = "{http://www.dji.com/drone-dji/1.0/}"
+RDF_DESCRIPTION = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}Description"
 
 APPLE_MAKER_NOTE_HEADER = b"Apple iOS\x00"
 APPLE_MAKER_NOTE_IFD_OFFSET = 14  # header (10) + version (2) + byte order (2)
@@ -46,6 +50,7 @@ class ExifValue:
     value: float
     tags: tuple[str, ...]
     derived: bool = False
+    from_xmp: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,7 @@ class CameraExif:
     sensor_width_mm: ExifValue | None = None
     sensor_height_mm: ExifValue | None = None
     horizontal_fov_deg: ExifValue | None = None
+    is_dji_drone: bool = False
 
 
 def _ifd(exif: Image.Exif, group: ExifTags.IFD) -> dict[int, object]:
@@ -369,10 +375,59 @@ def _is_dominant_down(
     )
 
 
+def _dji_gimbal_angles(xmp: object) -> dict[str, ExifValue]:
+    # Only parse a JPEG-sized, plain XML packet. DTDs can expand untrusted data.
+    if (
+        not isinstance(xmp, bytes)
+        or len(xmp) > 65535
+        or b"\0" in xmp
+        or b"<!DOCTYPE" in xmp
+    ):
+        return {}
+    try:
+        root = ElementTree.fromstring(
+            xmp, parser=ElementTree.XMLParser(encoding="utf-8")
+        )
+    except (ElementTree.ParseError, ValueError, LookupError):
+        return {}
+
+    tags = next(
+        (
+            node.attrib
+            for node in root.iter(RDF_DESCRIPTION)
+            if any(name.startswith(DJI_XMP) for name in node.attrib)
+        ),
+        {},
+    )
+    if any(
+        tags.get(DJI_XMP + name, "0") != "0" for name in ("CamReverse", "GimbalReverse")
+    ):
+        return {}
+
+    angles = {}
+    for field, tag, lower, upper in (
+        ("heading_deg", "GimbalYawDegree", -180, 360),
+        ("pitch_deg", "GimbalPitchDegree", -90, 90),
+        ("roll_deg", "GimbalRollDegree", -180, 180),
+    ):
+        try:
+            value = float(tags.get(DJI_XMP + tag, ""))
+        except ValueError:
+            continue
+        if not lower <= value < upper or (field == "pitch_deg" and value == -90):
+            continue
+        if field == "heading_deg":
+            if tags.get(DJI_XMP + "GpsStatus") != "Normal":
+                continue
+            value = (value + 360) % 360 if value < 0 else value
+        angles[field] = ExifValue(value, (f"drone-dji:{tag}",), from_xmp=True)
+    return angles
+
+
 def read_camera_exif(
-    exif: Image.Exif, *, size: tuple[int, int], orientation: int
+    exif: Image.Exif, *, size: tuple[int, int], orientation: int, xmp: object = None
 ) -> CameraExif:
-    """Read camera tags before the corresponding image orientation is applied."""
+    """Read camera tags before applying the image's EXIF orientation."""
     gps = _ifd(exif, ExifTags.IFD.GPSInfo)
     camera = _ifd(exif, ExifTags.IFD.Exif)
     focal_mm = _number(camera.get(TAG.FocalLength))
@@ -394,14 +449,24 @@ def read_camera_exif(
         gps, GPS.GPSLatitude, GPS.GPSLatitudeRef, limit=90, positive="N", negative="S"
     )
     pitch, roll = _apple_pose(exif, camera, size, orientation)
+    heading = _viewing_heading(gps, orientation, longitude, latitude)
+    is_dji_drone = (
+        _text(exif.get(TAG.Make)) == "DJI" and _text(exif.get(TAG.Model)) == "FC8482"
+    )
+    if is_dji_drone and orientation == 1 and size[0] > size[1]:
+        gimbal = _dji_gimbal_angles(xmp)
+        heading = heading or gimbal.get("heading_deg")
+        pitch = gimbal.get("pitch_deg")
+        roll = gimbal.get("roll_deg")
     return CameraExif(
         longitude_deg=longitude,
         latitude_deg=latitude,
-        heading_deg=_viewing_heading(gps, orientation, longitude, latitude),
+        heading_deg=heading,
         pitch_deg=pitch,
         roll_deg=roll,
         focal_length_mm=focal,
         sensor_width_mm=width,
         sensor_height_mm=height,
         horizontal_fov_deg=_horizontal_fov(camera, size, orientation, focal, width),
+        is_dji_drone=is_dji_drone,
     )

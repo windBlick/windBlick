@@ -68,7 +68,10 @@ def load_normalized_image(data: bytes, declared_mime_type: str) -> NormalizedIma
             if type(orientation) is not int or not 1 <= orientation <= 8:
                 raise InvalidImage("Invalid EXIF image orientation.")
             camera_exif = read_camera_exif(
-                exif, size=reopened.size, orientation=orientation
+                exif,
+                size=reopened.size,
+                orientation=orientation,
+                xmp=reopened.info.get("xmp"),
             )
             upright = ImageOps.exif_transpose(reopened)
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:

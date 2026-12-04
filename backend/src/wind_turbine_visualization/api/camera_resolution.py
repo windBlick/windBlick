@@ -40,6 +40,7 @@ class ValueSource(TypedDict, total=False):
     source: Literal["override", "exif", "derived"]
     input_paths: list[str]
     exif_tags: list[str]
+    xmp_tags: list[str]
     dataset: str
 
 
@@ -88,6 +89,8 @@ def _resolve(
 
 
 def _from_exif(exif: ExifValue) -> _Value:
+    if exif.from_xmp:
+        return _Value(exif.value, {"source": "derived", "xmp_tags": list(exif.tags)})
     return _Value(
         exif.value,
         {"source": "derived" if exif.derived else "exif", "exif_tags": list(exif.tags)},
@@ -229,9 +232,20 @@ def resolve_camera(
     missing: list[FieldError] = []
     horizontal = _resolve_horizontal(overrides.position, image.camera_exif, missing)
     elevation_override = overrides.position.elevation
+    if image.camera_exif.is_dji_drone and elevation_override.value_m is None:
+        missing.append(
+            {
+                "path": f"{POSITION}/elevation/value_m",
+                "code": "DJI_CAMERA_ELEVATION_REQUIRED",
+                "message": "Provide the drone elevation in metres NHN (DHHN2016).",
+            }
+        )
     angles = {}
     for field, hint in (
-        ("heading_deg", "Provide a true-north heading or usable EXIF image direction."),
+        (
+            "heading_deg",
+            "Provide a true-north heading or usable image direction metadata.",
+        ),
         ("pitch_deg", "Provide the camera pitch in degrees, positive upwards."),
         ("roll_deg", "Provide the camera roll in degrees."),
     ):
@@ -251,7 +265,7 @@ def resolve_camera(
         raise VisualizationProblem(
             422,
             "CAMERA_PARAMETERS_UNRESOLVED",
-            "Camera parameters could not be resolved from overrides and EXIF.",
+            "Camera parameters could not be resolved from the supplied data.",
             errors=missing,
         )
     assert intrinsics is not None
