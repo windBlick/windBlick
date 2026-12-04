@@ -185,10 +185,11 @@ def render_visualization(
             for index, turbine in enumerate(parameters.turbines)
         ]
         projection = camera.projection
+        heading_source = camera.sources[HEADING_PATH]
         heading_offset = None
         if (
             parameters.assume_turbines_in_frame
-            and parameters.camera.orientation.heading_deg is None
+            and "GPSImgDirection" in heading_source.get("exif_tags", [])
         ):
             projection, heading_offset = _test_exif_heading(
                 projection, local_frame, placements
@@ -222,7 +223,13 @@ def render_visualization(
                 "offset_m": CAMERA_HEIGHT_ABOVE_GROUND_M,
             }
         )
-    heading_source = camera.sources[HEADING_PATH]
+    if heading_source.get("xmp_tags"):
+        warnings.append(
+            {
+                "code": "DJI_HEADING_ESTIMATED",
+                "message": "DJI gimbal yaw is used as a true-north estimate.",
+            }
+        )
     if "GPSDateStamp" in heading_source.get("exif_tags", []):
         warnings.append(
             {

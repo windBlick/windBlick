@@ -1,0 +1,403 @@
+{
+  "api_version": "0.1",
+  "camera": {
+    "position": {
+      "elevation": {
+        "value_m": 318
+      }
+    }
+  },
+  "turbines": [
+    {
+      "id": "SEE915079111062",
+      "position": {
+        "easting_m": 516173.989003,
+        "northing_m": 5710747.947
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE915079111062",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE923089776072",
+      "position": {
+        "easting_m": 516009.026,
+        "northing_m": 5711121.996001
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE923089776072",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE933968126171",
+      "position": {
+        "easting_m": 516032.005997,
+        "northing_m": 5711551.026004
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE933968126171",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE941834521111",
+      "position": {
+        "easting_m": 517138.999001,
+        "northing_m": 5710832.970004
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE941834521111",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE972389860882",
+      "position": {
+        "easting_m": 515813.009002,
+        "northing_m": 5710389.030002
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE972389860882",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE915436468112",
+      "position": {
+        "easting_m": 516173.017999,
+        "northing_m": 5710139.040999
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE915436468112",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE999094383369",
+      "position": {
+        "easting_m": 516136.997003,
+        "northing_m": 5709580.960997
+      },
+      "hub_height_m": 162.0,
+      "rotor_diameter_m": 175.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE999094383369",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE900694247647",
+      "position": {
+        "easting_m": 518307.0,
+        "northing_m": 5707109.999998
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE900694247647",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE936472056927",
+      "position": {
+        "easting_m": 520002.294,
+        "northing_m": 5713425.550999
+      },
+      "hub_height_m": 36.0,
+      "rotor_diameter_m": 29.6,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE936472056927",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE966788487009",
+      "position": {
+        "easting_m": 520315.946001,
+        "northing_m": 5712929.439996
+      },
+      "hub_height_m": 36.0,
+      "rotor_diameter_m": 29.8,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE966788487009",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE936133240573",
+      "position": {
+        "easting_m": 520509.842002,
+        "northing_m": 5712887.513005
+      },
+      "hub_height_m": 50.0,
+      "rotor_diameter_m": 43.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE936133240573",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE954577630361",
+      "position": {
+        "easting_m": 517566.999999,
+        "northing_m": 5706540.000005
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE954577630361",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE968296565675",
+      "position": {
+        "easting_m": 518202.999998,
+        "northing_m": 5706750.000002
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE968296565675",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE956898109113",
+      "position": {
+        "easting_m": 517204.0,
+        "northing_m": 5706439.999997
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE956898109113",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE943489081132",
+      "position": {
+        "easting_m": 520618.718,
+        "northing_m": 5709172.125
+      },
+      "hub_height_m": 80.0,
+      "rotor_diameter_m": 60.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE943489081132",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE948402405927",
+      "position": {
+        "easting_m": 520255.943002,
+        "northing_m": 5708373.917004
+      },
+      "hub_height_m": 80.0,
+      "rotor_diameter_m": 60.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE948402405927",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE947269811414",
+      "position": {
+        "easting_m": 517907.000002,
+        "northing_m": 5706559.999998
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE947269811414",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE979895148657",
+      "position": {
+        "easting_m": 518242.0,
+        "northing_m": 5706450.000001
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE979895148657",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE975289415107",
+      "position": {
+        "easting_m": 517517.000001,
+        "northing_m": 5706189.999995
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE975289415107",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE980749968437",
+      "position": {
+        "easting_m": 520854.411998,
+        "northing_m": 5708902.388997
+      },
+      "hub_height_m": 98.0,
+      "rotor_diameter_m": 72.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE980749968437",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE987853353944",
+      "position": {
+        "easting_m": 517827.0,
+        "northing_m": 5706250.000002
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE987853353944",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE932961098546",
+      "position": {
+        "easting_m": 517171.999998,
+        "northing_m": 5706090.000003
+      },
+      "hub_height_m": 100.0,
+      "rotor_diameter_m": 80.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE932961098546",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE905923791519",
+      "position": {
+        "easting_m": 520711.719999,
+        "northing_m": 5708563.598999
+      },
+      "hub_height_m": 50.0,
+      "rotor_diameter_m": 43.0,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "Windenergieinbetrieb.SEE905923791519",
+        "retrieved_at": "2026-12-03T18:10:57Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    }
+  ]
+}
