@@ -156,6 +156,22 @@ def _jpeg_with_camera_exif(
     return _raster(size, fmt="JPEG", exif=exif)
 
 
+def _dji_jpeg(*, yaw: str = "-90") -> bytes:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make] = "DJI"
+    exif[ExifTags.Base.Model] = "FC8482"
+    xmp = (
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+        'xmlns:drone="http://www.dji.com/drone-dji/1.0/">'
+        f'<rdf:Description drone:GimbalYawDegree="{yaw}" drone:GpsStatus="Normal" '
+        'drone:GimbalPitchDegree="-9.1" drone:GimbalRollDegree="0"/>'
+        "</rdf:RDF>"
+    ).encode()
+    with Image.new("RGB", (101, 100), "white") as image, BytesIO() as buffer:
+        image.save(buffer, format="JPEG", exif=exif, xmp=xmp)
+        return buffer.getvalue()
+
+
 def test_upload_renders_png_with_style_and_effective_camera(
     client: TestClient, parameters: Parameters
 ) -> None:
@@ -380,6 +396,56 @@ def test_rotated_and_reflected_photo_uses_normalized_exif_intrinsics(
         client.post(URL, files=_parts(parameters, image, JPEG_TYPE)).json()["code"]
         == "IMAGE_NOT_NORMALIZED"
     )
+
+
+def test_dji_gimbal_angles_are_used_per_field(
+    client: TestClient, parameters: Parameters
+) -> None:
+    parameters["assume_turbines_in_frame"] = True
+    parameters["camera"].pop("orientation")
+    image = _dji_jpeg()
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    assert data["camera_used"]["orientation"] == {
+        "heading_deg": 270,
+        "pitch_deg": -9.1,
+        "roll_deg": 0,
+        "north_reference": "true",
+    }
+    assert data["camera_value_sources"]["/orientation/heading_deg"] == {
+        "source": "derived",
+        "xmp_tags": ["drone-dji:GimbalYawDegree"],
+    }
+    assert {warning["code"] for warning in data["warnings"]} >= {
+        "DJI_HEADING_ESTIMATED"
+    }
+    assert data["turbines"][0]["outcome"] != "drawn"
+
+    parameters["camera"]["orientation"] = {"heading_deg": 0}
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    assert data["camera_used"]["orientation"]["heading_deg"] == 0
+    assert data["camera_used"]["orientation"]["pitch_deg"] == -9.1
+    assert (
+        data["camera_value_sources"]["/orientation/heading_deg"]["source"] == "override"
+    )
+
+
+def test_dji_invalid_yaw_and_missing_elevation_require_overrides(
+    client: TestClient, parameters: Parameters
+) -> None:
+    parameters["camera"].pop("orientation")
+    parameters["camera"]["position"].pop("elevation")
+    response = client.post(
+        URL, files=_parts(parameters, _dji_jpeg(yaw="NaN"), JPEG_TYPE)
+    )
+    assert response.status_code == 422, response.json()
+    assert {error["path"] for error in response.json()["errors"]} == {
+        "/camera/orientation/heading_deg",
+        "/camera/position/elevation/value_m",
+    }
 
 
 def test_zero_heading_overrides_nonzero_exif_and_null_is_invalid(
