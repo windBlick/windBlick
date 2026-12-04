@@ -5,9 +5,7 @@ Vue 3 + TypeScript + Vite implementation of the WindBlick Figma prototype
 `docs/api-contract.md` (v0.1 draft).
 
 > **Status: prototype for team discussion.** It deviates from `AGENTS.md` in
-> two ways that need a team decision: it uses TypeScript, and while no backend
-> endpoint exists it renders previews with a browser-side **mock** of the
-> backend (`src/api/mocks/`), which must be removed once the backend renders.
+> one way that needs a team decision: it uses TypeScript.
 
 ```bash
 npm install
@@ -43,15 +41,6 @@ Shared state lives in `stores/session.ts` (Pinia).
   placeholders and the map; those values are never sent as overrides.
 - In development Vite proxies `/api` to `VITE_BACKEND_URL`
   (default `http://localhost:8000`), so no CORS setup is needed.
-
-### Mock mode (`VITE_USE_MOCKS=true`, default)
-
-`api/mocks/mockBackend.ts` emulates the endpoint in the browser: validation,
-field-level override/EXIF merge, `CAMERA_PARAMETERS_UNRESOLVED`, turbine
-outcomes, warnings and `camera_value_sources`. Its EXIF support is narrow on
-purpose: only GPS lat/lon and a true-north image direction; elevation, pitch,
-roll and field of view must be entered. Set `VITE_USE_MOCKS=false` to call the
-real backend once the endpoint exists.
 
 ## Open points for the team
 
