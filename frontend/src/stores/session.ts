@@ -12,7 +12,7 @@ import type {
   VisualizationResponse,
 } from '../types'
 import { API_VERSION } from '../types/contract'
-import { loadImageSize, readExifHints } from '../lib/exif'
+import { approxHorizontalFov, loadImageSize, readExifHints } from '../lib/exif'
 import { createVisualization } from '../api/visualizations'
 import { ApiProblem } from '../api/client'
 import { SAMPLE_CAMERA, loadSamplePhoto, sampleTurbines } from '../lib/sample'
@@ -113,11 +113,15 @@ export const useSessionStore = defineStore('session', () => {
     const o = overrides.value
     const hintPos = exif.value?.position
     const hintHeading = exif.value?.heading?.reference === 'true' ? exif.value.heading.value : null
+    const hintFov =
+      exif.value?.focalLength35mm && exif.value.focalLength35mm > 0 && photo.value
+        ? approxHorizontalFov(exif.value.focalLength35mm, photo.value)
+        : null
     return {
       lat: o.latitude ?? hintPos?.lat ?? null,
       lon: o.longitude ?? hintPos?.lon ?? null,
       headingDeg: o.headingDeg ?? hintHeading,
-      fovDeg: o.horizontalFovDeg,
+      fovDeg: o.horizontalFovDeg ?? hintFov,
     }
   })
 
