@@ -145,11 +145,11 @@ async function generate() {
   grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
   gap: 24px;
   margin-top: 28px;
-  align-items: stretch;
+  align-items: start;
 }
 .map-card {
   padding: 14px;
-  min-height: 520px;
+  height: clamp(520px, calc(100vh - 120px), 780px);
 }
 .side {
   display: flex;
@@ -186,6 +186,9 @@ async function generate() {
 @media (max-width: 960px) {
   .layout {
     grid-template-columns: 1fr;
+  }
+  .map-card {
+    height: 520px;
   }
 }
 </style>

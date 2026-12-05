@@ -52,3 +52,13 @@ export function loadImageSize(url: string): Promise<{ width: number; height: num
     img.src = url
   })
 }
+
+/**
+ * Approximate horizontal FOV from a 35 mm-equivalent focal length. The
+ * equivalence is defined on the 43.27 mm full-frame diagonal, so the photo's
+ * own aspect ratio and orientation decide the horizontal extent.
+ */
+export function approxHorizontalFov(f35: number, size: { width: number; height: number }): number {
+  const horizontalMm = (43.27 * size.width) / Math.hypot(size.width, size.height)
+  return (2 * Math.atan(horizontalMm / (2 * f35)) * 180) / Math.PI
+}

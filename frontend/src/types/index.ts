@@ -54,3 +54,15 @@ export interface ExifHints {
   gpsAltitudeM: number | null
   focalLength35mm: number | null
 }
+
+/** Real-time phone sensor snapshot captured alongside a live browser photo. */
+export interface CapturedSensorData {
+  latitude: number | null
+  longitude: number | null
+  accuracyM: number | null
+  altitudeM: number | null
+  headingDeg: number | null
+  headingSource: 'absolute' | 'webkit' | 'relative' | null
+  pitchDeg: number | null
+  rollDeg: number | null
+}

@@ -3,7 +3,10 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import PhotoTipsModal from '../components/tips/PhotoTipsModal.vue'
+import CameraCaptureModal from '../components/upload/CameraCaptureModal.vue'
+import { requestOrientationPermission } from '../lib/cameraSensors'
 import { useSessionStore } from '../stores/session'
+import type { CapturedSensorData } from '../types'
 
 const session = useSessionStore()
 const router = useRouter()
@@ -14,6 +17,7 @@ const dragging = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const showHelp = ref(false)
+const showCamera = ref(false)
 
 // Accepted by POST /api/v0/visualizations (docs/api-contract.md §2)
 const ACCEPTED = ['image/jpeg', 'image/png']
@@ -52,6 +56,27 @@ function onPick(e: Event) {
   input.value = ''
 }
 
+async function openCamera() {
+  error.value = null
+  // Trigger iOS orientation permission inside the user click gesture
+  void requestOrientationPermission()
+  showCamera.value = true
+}
+
+async function onCameraCapture(file: File, sensors: CapturedSensorData) {
+  showCamera.value = false
+  error.value = null
+  loading.value = true
+  try {
+    await session.loadCapturedPhoto(file, sensors)
+    router.push({ name: 'check' })
+  } catch {
+    error.value = 'This photo could not be processed. Please try again.'
+  } finally {
+    loading.value = false
+  }
+}
+
 async function useSample() {
   await session.loadSample()
   router.push({ name: 'check' })
@@ -78,9 +103,14 @@ async function useSample() {
         <AppIcon class="drop__icon" name="upload" :size="32" />
         <h2 class="drop__title">{{ loading ? 'Reading photo…' : 'Drop your photo here' }}</h2>
         <p class="drop__or">or</p>
-        <button type="button" class="btn btn-primary" :disabled="loading" @click="fileInput?.click()">
-          Select photo
-        </button>
+        <div class="drop__actions">
+          <button type="button" class="btn btn-primary" :disabled="loading" @click="fileInput?.click()">
+            Select photo
+          </button>
+          <button type="button" class="btn btn-secondary" :disabled="loading" @click="openCamera">
+            <AppIcon name="camera" :size="18" /> Take photo
+          </button>
+        </div>
         <input
           ref="fileInput"
           class="visually-hidden"
@@ -142,6 +172,7 @@ async function useSample() {
     <p class="privacy">Location data is used to determine where the photo was taken.</p>
     <a class="privacy__link" href="#" @click.prevent>Data processing</a>
     <PhotoTipsModal v-if="showHelp" @close="showHelp = false" />
+    <CameraCaptureModal v-if="showCamera" @close="showCamera = false" @capture="onCameraCapture" />
   </section>
 </template>
 
@@ -182,6 +213,12 @@ async function useSample() {
   margin: 20px 0 16px;
   font-size: 17px;
   color: var(--ink-700);
+}
+.drop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
 }
 .drop__error {
   margin-top: 16px;

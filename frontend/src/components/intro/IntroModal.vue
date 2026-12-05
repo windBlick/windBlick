@@ -303,20 +303,75 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 600px) {
+  .backdrop {
+    padding: 12px;
+  }
+  .modal {
+    height: min(600px, calc(100vh - 24px));
+    height: min(600px, calc(100dvh - 24px));
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--radius);
+  }
+  .modal__close {
+    top: 12px;
+    right: 12px;
+    width: 36px;
+    height: 36px;
+  }
   .modal__body {
-    padding: 48px 20px 16px;
+    padding: 44px 18px 16px;
+    overscroll-behavior: contain;
   }
-  .modal__footer {
-    grid-template-columns: 1fr auto;
-    padding: 16px 20px;
-  }
-  .dots {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    justify-self: center;
+  .slide__visual {
+    min-height: 150px;
   }
   .slide__title {
-    font-size: 22px;
+    margin-top: 20px;
+    font-size: 20px;
+    line-height: 1.25;
+  }
+  .slide__text {
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .slide__note {
+    margin-top: 20px;
+    padding: 14px;
+    gap: 10px;
+    font-size: 13px;
+  }
+  .modal__footer {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px 16px 16px;
+  }
+  .dots {
+    order: 1;
+    justify-content: center;
+  }
+  .dot {
+    width: 24px;
+    height: 24px;
+  }
+  .dot::after {
+    inset: 8px;
+  }
+  .modal__actions {
+    order: 2;
+    width: 100%;
+    gap: 10px;
+  }
+  .modal__actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .modal__footer > :first-child {
+    order: 3;
+    align-self: center;
   }
 }
 </style>

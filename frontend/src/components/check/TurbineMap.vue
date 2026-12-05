@@ -28,6 +28,7 @@ let cameraMarker: L.Marker | null = null
 let turbineLayer: L.LayerGroup | null = null
 let available: Turbine[] = []
 let wfsAbort: AbortController | null = null
+let resizeObserver: ResizeObserver | null = null
 
 const turbineSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 12V3M12 12l7.8 4.5M12 12l-7.8 4.5M12 12v9"/></svg>`
 const cameraSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.2"/></svg>`
@@ -188,6 +189,13 @@ onMounted(() => {
   })
   map.on('moveend', loadTurbines)
 
+  if (typeof ResizeObserver !== 'undefined' && el.value) {
+    resizeObserver = new ResizeObserver(() => {
+      map?.invalidateSize()
+    })
+    resizeObserver.observe(el.value)
+  }
+
   fitAll()
   drawCamera()
   drawCone()
@@ -195,6 +203,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
   wfsAbort?.abort()
   window.clearTimeout(hintTimer)
   map?.remove()
