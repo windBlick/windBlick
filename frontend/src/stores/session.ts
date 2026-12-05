@@ -4,6 +4,7 @@ import type {
   CameraElevationOverride,
   CameraField,
   CameraOverrideForm,
+  CapturedSensorData,
   ExifHints,
   FieldProvenance,
   PhotoInfo,
@@ -146,6 +147,34 @@ export const useSessionStore = defineStore('session', () => {
     invalidate()
   }
 
+  /** Load a photo taken directly in the browser along with its real-time sensor snapshot. */
+  async function loadCapturedPhoto(file: File, sensors: CapturedSensorData) {
+    const round = (v: number, digits: number) => Number(v.toFixed(digits))
+    const hasNorthHeading =
+      sensors.headingDeg !== null && (sensors.headingSource === 'absolute' || sensors.headingSource === 'webkit')
+    const hints: ExifHints = {
+      position:
+        sensors.latitude !== null && sensors.longitude !== null
+          ? { lat: sensors.latitude, lon: sensors.longitude }
+          : null,
+      heading: hasNorthHeading ? { value: sensors.headingDeg!, reference: 'true' } : null,
+      gpsAltitudeM: sensors.altitudeM,
+      focalLength35mm: null,
+    }
+    await setPhoto(file, hints)
+    overrides.value = {
+      ...EMPTY_OVERRIDES,
+      latitude: sensors.latitude !== null ? round(sensors.latitude, 6) : null,
+      longitude: sensors.longitude !== null ? round(sensors.longitude, 6) : null,
+      headingDeg: hasNorthHeading ? round(sensors.headingDeg!, 1) : null,
+      pitchDeg: sensors.pitchDeg !== null ? round(sensors.pitchDeg, 1) : null,
+      rollDeg: sensors.rollDeg !== null ? round(sensors.rollDeg, 1) : null,
+    }
+    overrideSource.value = 'user_input'
+    turbines.value = []
+    invalidate()
+  }
+
   /** Demo: bundled photo + fixture camera values + two fixture turbines. */
   async function loadSample() {
     await setPhoto(await loadSamplePhoto(), { position: null, heading: null, gpsAltitudeM: null, focalLength35mm: null })
@@ -213,6 +242,7 @@ export const useSessionStore = defineStore('session', () => {
     fieldErrors,
     mapCamera,
     loadPhoto,
+    loadCapturedPhoto,
     loadSample,
     setOverride,
     toggleTurbine,
