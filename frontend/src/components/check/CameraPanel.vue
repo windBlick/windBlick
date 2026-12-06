@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import PhotoTipsModal from '../tips/PhotoTipsModal.vue'
 import type { CameraField, CameraOverrideForm, ExifHints } from '../../types'
+import { approxHorizontalFov } from '../../lib/exif'
 import { CAMERA_FIELD_PATHS } from '../../stores/session'
 
 /**
@@ -17,15 +18,6 @@ const props = defineProps<{
   photoSize: { width: number; height: number } | null
 }>()
 
-/**
- * Approximate horizontal FOV from a 35 mm-equivalent focal length. The
- * equivalence is defined on the 43.27 mm full-frame diagonal, so the photo's
- * own aspect ratio and orientation decide the horizontal extent.
- */
-function approxHorizontalFov(f35: number, size: { width: number; height: number }): number {
-  const horizontalMm = (43.27 * size.width) / Math.hypot(size.width, size.height)
-  return (2 * Math.atan(horizontalMm / (2 * f35)) * 180) / Math.PI
-}
 const emit = defineEmits<{ update: [field: CameraField, value: number | null]; loadSample: [] }>()
 const showTips = ref(false)
 

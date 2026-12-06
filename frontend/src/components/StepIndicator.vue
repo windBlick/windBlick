@@ -18,7 +18,7 @@ const current = computed(() => steps.findIndex((s) => s.name === route.name))
         :aria-current="i === current ? 'step' : undefined"
       >
         <span class="step__dot">{{ i + 1 }}</span>
-        <span class="step__label">{{ i + 1 }}. {{ step.label }}</span>
+        <span class="step__label">{{ step.label }}</span>
       </li>
     </ol>
   </nav>
@@ -61,11 +61,17 @@ const current = computed(() => steps.findIndex((s) => s.name === route.name))
   background: var(--green-900);
 }
 @media (max-width: 720px) {
-  .step__label {
-    font-size: 14px;
+  .steps ol {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 16px 0;
   }
-  .step:not(.step--active) .step__label {
-    display: none;
+  .step {
+    gap: 10px;
+    font-size: 15px;
+  }
+  .step__label {
+    font-size: 15px;
   }
   .step__dot {
     width: 32px;
