@@ -6,14 +6,14 @@ import TurbineMap from '../components/check/TurbineMap.vue'
 import CameraPanel from '../components/check/CameraPanel.vue'
 import TurbineList from '../components/check/TurbineList.vue'
 import { CAMERA_FIELD_PATHS, useSessionStore } from '../stores/session'
-import { SAMPLE_CAMERA } from '../lib/sample'
+import { DEMO_AREA_CENTER } from '../lib/sample'
 
 const session = useSessionStore()
 const router = useRouter()
 const map = ref<InstanceType<typeof TurbineMap> | null>(null)
 
 // While the turbine layer is demo data, centre on it when the photo has no location.
-const fallbackCenter = { lat: SAMPLE_CAMERA.latitude!, lon: SAMPLE_CAMERA.longitude! }
+const fallbackCenter = DEMO_AREA_CENTER
 
 /** Errors not shown next to a specific field. */
 const generalErrors = computed(() => {
@@ -189,6 +189,21 @@ async function generate() {
   }
   .map-card {
     height: 520px;
+  }
+}
+@media (max-width: 600px) {
+  .layout {
+    margin-top: 20px;
+  }
+  .map-card {
+    padding: 6px;
+    min-height: 0;
+  }
+  .actions {
+    gap: 12px;
+  }
+  .actions .btn {
+    padding: 0 14px;
   }
 }
 </style>
