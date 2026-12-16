@@ -175,9 +175,10 @@ export const useSessionStore = defineStore('session', () => {
     invalidate()
   }
 
-  /** Demo: bundled photo + fixture camera values + two fixture turbines. */
+  /** Demo: bundled real photo (EXIF read as for an upload) + its turbines. */
   async function loadSample() {
-    await setPhoto(await loadSamplePhoto(), { position: null, heading: null, gpsAltitudeM: null, focalLength35mm: null })
+    const file = await loadSamplePhoto()
+    await setPhoto(file, await readExifHints(file))
     overrides.value = { ...SAMPLE_CAMERA }
     overrideSource.value = 'fixture'
     turbines.value = sampleTurbines()

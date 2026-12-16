@@ -21,6 +21,13 @@ const rows: Row[] = [
   ['fixture-op-212', 51.0751, 6.2032, 'operating', 120, 101],
   ['fixture-ap-305', 51.0644, 6.2689, 'approved', 164, 149, 'Windpark Doveren'],
   ['fixture-op-377', 51.0446, 6.1874, 'operating', 99, 82],
+  // Real NRW WFS records for the bundled sample photo (example_images/…/multi_turbine_merfeld/turbines.json on dev)
+  ['SEE903000555665', 51.866177, 7.152856, 'operating', 165, 142, 'WEA 8', 'SWT DD-142'],
+  ['SEE930474514485', 51.86507, 7.164826, 'operating', 165, 142, 'WEA 12', 'SWT DD-142'],
+  ['SEE931743939244', 51.862304, 7.153029, 'operating', 165, 142, 'WEA 10', 'SWT DD-142'],
+  ['SEE941982919198', 51.867404, 7.160562, 'operating', 165, 142, 'WEA 9', 'SWT DD-142'],
+  ['SEE972216360981', 51.860919, 7.15875, 'operating', 165, 142, 'WEA 11', 'SWT DD-142'],
+  ['SEE990579331820', 51.86238, 7.167623, 'operating', 165, 142, 'WEA 13', 'SWT DD-142'],
 ]
 
 export const wfsFixture: Turbine[] = rows.map(([featureId, lat, lon, status, hub, rotor, name, type]) => ({
