@@ -36,7 +36,7 @@ def test_window_uses_native_wcs_grid(monkeypatch: pytest.MonkeyPatch) -> None:
         query = parse_qs(target.query)
         assert query["coverageId"] == ["nw_dom"]
         assert query["subset"] == ["x(500000,500002)", "y(5761000,5761002)"]
-        assert 0 < timeout <= 3
+        assert 0 < timeout <= dsm._SOCKET_TIMEOUT_S
         return _surface_geotiff(25832)
 
     monkeypatch.setattr(dsm, "urlopen", open_coverage)
