@@ -97,6 +97,9 @@ R = required in the JSON request; O = optional in the request. All camera fields
 | `camera` | CameraOverrides | O | Partial, independently editable camera overrides. Omitting them enables EXIF and terrain defaults. |
 | `turbines` | Turbine[] | R | 1–100 complete turbine records. Input order also defines fallback numbering. |
 | `assume_turbines_in_frame` | Boolean | O | Enable the temporary EXIF heading test mode. Defaults to `false`. |
+| `occlusion` | Object | O | Experimental foreground masking using NRW DOM1. |
+| `occlusion.enabled` | Boolean | O | Defaults to `true`. Set to `false` to render without DOM1 masking. |
+| `occlusion.min_distance_m` | Number | O | Ignore the surface within this horizontal distance from the camera, in metres. Range 0–500, default 20. Only used when masking is enabled. |
 | `provenance` | Map of JSON Pointer → FieldProvenance | O | Origin of selected parameter values, e.g. `/camera/orientation/heading_deg`. Pointers must resolve to submitted parameters outside `provenance` itself. No duplicate copy of raw personal metadata. |
 | `reference_points` | ReferencePoint[] | O, reserved | Omit or send `[]` in v0.1. Nonempty input returns `FEATURE_NOT_SUPPORTED`; never silently ignore it. |
 | `image.width_px` | Positive integer | O | Expected width after backend EXIF orientation normalization; verify against decoded pixels. |
@@ -115,6 +118,26 @@ Pixel centres use origin `(0, 0)` at the top-left, x rightwards and y downwards.
 Set `"assume_turbines_in_frame": true` at the request root when testing photos where the supplied turbines are expected in the image. Supply the other required camera values as usual. The mode needs a usable EXIF heading and an omitted `camera.orientation.heading_deg`.
 
 If no silhouette of any selected turbine intersects the raster at the EXIF heading, test offsets of +90°, −90°, and +180°. Apply an offset only when exactly one alternative places at least part of a turbine in the image. Keep the EXIF heading if the original projection already intersects the raster or the alternatives give zero or multiple matches. The check uses the same geometry as the renderer. A match establishes geometric intersection only.
+
+### Experimental DOM1 occlusion
+
+The backend uses DOM1 masking with a 20 m exclusion radius when `occlusion` is omitted. Add this object at the request root to compare with the unmasked render.
+
+```json
+{
+  "occlusion": { "enabled": false }
+}
+```
+
+The backend fetches Geobasis NRW coverage `nw_dom` via WCS 2.0.1. It uses native 1 m EPSG:25832 GeoTIFF cells with absolute DHHN2016 heights in metres NHN. DGM1 still controls the turbine base and the default camera height. The DOM1 WCS receives the bounding coordinates of the required raster windows. [DOM1 metadata and coverage](https://data.gov.de/suche/daten/digitales-oberflachenmodell-1-nw) · [Data licence Germany Zero 2.0](https://www.govdata.de/dl-de/zero-2-0)
+
+For each projected turbine, the backend traces sightlines spaced about 1 m apart across the vertical turbine plane. The highest apparent surface on each ray forms an edge below which turbine pixels are masked. The renderer projects that edge with the effective camera pose and intrinsics and applies the mask to the turbine's own silhouette. The photo and its original foreground pixels remain the source of the composite. The mask is internal to the compositor.
+
+The 20 m exclusion is an initial allowance for uncertain camera positions. Set it to `0` to check the near foreground or increase it to test sensitivity. A larger value can ignore real foreground obstacles. The last 1.5 m of each ray are also excluded to avoid returns from the selected turbine itself. The result depends on the camera position, height, heading, pitch, roll, lens model, and the resolution and date of the surface scan. DOM1 treats each cell as a solid surface, so it can mask through foliage gaps or miss smaller or newer objects.
+
+DOM1 is enabled by default. The backend fetches compact areas in one window. For bounding windows larger than 1 million cells, it selects the 256 m grid tiles crossed by the sightlines and groups adjacent tiles in each row into WCS windows. It loads up to four of those windows concurrently and reuses tiles across turbines within the request. Sightlines still use the native 1 m cells and the same camera and target exclusions.
+
+The backend checks a shared 30-second DOM1 budget between reads and rays, uses socket timeouts of up to 10 seconds, and limits downloads to 2 million cells per window and 6 million across a request. If the required cells are unavailable or the limits are exceeded, the API renders that turbine without masking and reports the reason. Already evaluated masks still apply.
 
 ### Camera position and orientation
 
@@ -269,8 +292,11 @@ Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the PNG inline as b
 | `turbines` | TurbineResult[] | One result per requested turbine, in request order. |
 | `warnings` | Warning[] | Always present, possibly empty; no warning-as-success replacement for invalid required inputs. |
 | `calibration` | Object | `{ "applied": false }` in v0.1. |
+| `occlusion` | Object | Present when enabled. Contains `dataset: "nrw_dom1"`, effective `min_distance_m` and `elapsed_ms` (overlay stage including DOM1, excluding DGM1, upload and PNG encoding). |
 
-`TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `base_elevation` (used `value_m`, `datum`, `source: "backend_model"` and `dataset: "nrw_dgm1"`), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes: `drawn` (including partial clipping), `outside_frame`, `behind_camera`. Projection coordinates can be outside image bounds; omit the projected hub if it is not projectable. Draw order is deterministic: farther turbines first, ties by request order; this is graphical layering, not terrain/building visibility analysis. Clip silhouette polygons to the near plane and image borders before perspective projection.
+`TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `base_elevation` (used `value_m`, `datum`, `source: "backend_model"` and `dataset: "nrw_dgm1"`), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes are `drawn` (including partially masked and clipped turbines), `outside_frame`, `behind_camera`, and, with DOM1 enabled, `occluded` (the projected silhouette has no visible pixels). Projection coordinates can be outside image bounds. The projected hub is omitted if it is not projectable. Draw order is deterministic, with farther turbines first and ties by request order. Silhouette polygons are clipped to the near plane and image borders before perspective projection.
+
+With masking enabled, each in-frame result includes `occlusion`. `{ "status": "applied", "hidden_fraction": 0.25 }` means the mask removed 25% of that turbine's in-frame silhouette pixels before compositing. A skipped mask returns `{ "status": "skipped", "reason": "no_data" }` with `DSM_OCCLUSION_SKIPPED`. The possible reasons are `no_data`, `unavailable`, `work_limit`, and `time_limit`. `DSM_OCCLUSION_ESTIMATED` qualifies the requested visualization, and `TURBINE_OCCLUDED` identifies a fully masked turbine.
 
 `style` contains the effective `color_hex` (`#RRGGBB`) and `category` (`uniform`, `operating`, or `approved`). An example initial uniform style is `{"color_hex":"#2563EB","category":"uniform"}`; a future palette can reuse the submitted status field without changing the request.
 
@@ -327,7 +353,7 @@ Use safe image decoding and temporary resource cleanup. Do not log photos, preci
 - Verify `camera_used` and `camera_value_sources` reflect precedence and conversions, and output images/logs do not expose raw EXIF. WFS status/layer and turbine-dimension checks remain unchanged.
 
 The backend HTTP tests use in-memory photographs and assert real rendered pixels,
-EXIF fallback and provenance, DGM1 elevation precedence, validation errors and byte limits. Test rasters exercise WCS sampling and NoData handling offline.
+EXIF fallback and provenance, DGM1 elevation precedence, validation errors and byte limits. Test rasters exercise WCS sampling, DOM1 foreground masking, the near-distance exclusion, and NoData handling offline.
 
 ### Technical references
 

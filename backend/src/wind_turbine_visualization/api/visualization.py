@@ -1,6 +1,7 @@
 """Prepare a rendering request and serialize the result for the API."""
 
 from base64 import b64encode
+from contextlib import ExitStack
 from io import BytesIO
 
 from pyproj.exceptions import ProjError
@@ -28,6 +29,7 @@ from wind_turbine_visualization.geo.dgm import (
     DgmNoData,
     DgmUnavailable,
 )
+from wind_turbine_visualization.geo.dsm import DSM_DATASET, DsmLookup
 from wind_turbine_visualization.image import (
     InvalidImage,
     PixelLimitExceeded,
@@ -35,6 +37,7 @@ from wind_turbine_visualization.image import (
     load_normalized_image,
 )
 from wind_turbine_visualization.image.normalization import NormalizedImage
+from wind_turbine_visualization.rendering.occlusion import SurfaceOcclusion
 from wind_turbine_visualization.rendering.overlay import (
     OVERLAY_COLOR_HEX,
     TurbinePlacement,
@@ -46,6 +49,12 @@ from wind_turbine_visualization.rendering.turbine_geometry import TurbineGeometr
 MAX_PNG_BYTES = 40 * 1024 * 1024
 HEADING_PATH = "/orientation/heading_deg"
 HEADING_TEST_INPUT = "/assume_turbines_in_frame"
+OCCLUSION_SKIP_MESSAGES = {
+    "no_data": "Surface elevations are missing along its sightlines.",
+    "unavailable": "The NRW surface model could not be loaded.",
+    "time_limit": "The surface lookup or processing timed out.",
+    "work_limit": "The surface window exceeded the processing limits.",
+}
 
 
 class _PngBuffer(BytesIO):
@@ -143,7 +152,7 @@ def render_visualization(
     """Validate the upload and return a rendered PNG with diagnostics."""
     parameters = parse_parameters(upload.parameters)
     image = _load_image(upload)
-    with image.image:
+    with image.image, ExitStack() as resources:
         _check_image(parameters, image)
         terrain = DgmElevationLookup()
         camera = resolve_camera(
@@ -194,12 +203,29 @@ def render_visualization(
             projection, heading_offset = _test_exif_heading(
                 projection, local_frame, placements
             )
+        occlusion = None
+        if parameters.occlusion.enabled:
+            surface_lookup = DsmLookup()
+            resources.callback(surface_lookup.close)
+            occlusion = SurfaceOcclusion(
+                origin=camera.position,
+                lookup=surface_lookup,
+                min_distance_m=parameters.occlusion.min_distance_m,
+            )
         overlay = render_turbine_overlay(
             image.image,
             local_frame=local_frame,
             camera=projection,
             turbines=placements,
+            occlusion=occlusion,
         )
+        occlusion_summary = None
+        if occlusion is not None:
+            occlusion_summary = {
+                "dataset": DSM_DATASET,
+                "min_distance_m": occlusion.min_distance_m,
+                "elapsed_ms": round(1000 * occlusion.lookup.elapsed_s),
+            }
         with overlay.image, _PngBuffer() as buffer:
             overlay.image.save(buffer, format="PNG")
             encoded = b64encode(buffer.getbuffer()).decode("ascii")
@@ -214,6 +240,13 @@ def render_visualization(
             "message": "The schematic rotor faces the camera with one blade up.",
         },
     ]
+    if occlusion_summary is not None:
+        warnings.append(
+            {
+                "code": "DSM_OCCLUSION_ESTIMATED",
+                "message": "Estimated occlusion uses NRW DOM1 and the camera pose.",
+            }
+        )
     if parameters.camera.position.elevation.value_m is None:
         warnings.append(
             {
@@ -292,6 +325,10 @@ def render_visualization(
             "TURBINE_BEHIND_CAMERA",
             "Turbine geometry is behind the camera.",
         ),
+        "occluded": (
+            "TURBINE_OCCLUDED",
+            "NRW DOM1 masks the entire in-frame silhouette of this turbine.",
+        ),
     }
     turbines = []
     for index, (turbine, placement, result) in enumerate(
@@ -314,6 +351,25 @@ def render_visualization(
         if result.projected_hub_px is not None:
             x, y = result.projected_hub_px
             description["projected_hub_px"] = {"x_px": x, "y_px": y}
+        if result.hidden_fraction is not None:
+            description["occlusion"] = {
+                "status": "applied",
+                "hidden_fraction": result.hidden_fraction,
+            }
+        if result.occlusion_skipped is not None:
+            description["occlusion"] = {
+                "status": "skipped",
+                "reason": result.occlusion_skipped,
+            }
+            warnings.append(
+                {
+                    "code": "DSM_OCCLUSION_SKIPPED",
+                    "message": "The turbine was rendered without occlusion. "
+                    + OCCLUSION_SKIP_MESSAGES[result.occlusion_skipped],
+                    "path": f"/turbines/{index}",
+                    "turbine_id": turbine.id,
+                }
+            )
         turbines.append(description)
         if result.outcome in outcome_warnings:
             code, message = outcome_warnings[result.outcome]
@@ -325,7 +381,10 @@ def render_visualization(
                     "turbine_id": turbine.id,
                 }
             )
-    if all(result.outcome != "drawn" for result in overlay.turbines):
+    if all(
+        result.outcome in {"outside_frame", "behind_camera"}
+        for result in overlay.turbines
+    ):
         warnings.append(
             {
                 "code": "NO_TURBINES_DRAWN",
@@ -333,7 +392,7 @@ def render_visualization(
             }
         )
 
-    return {
+    response = {
         "api_version": VERSION,
         "request_id": request_id,
         "image": {
@@ -349,3 +408,6 @@ def render_visualization(
         "warnings": warnings,
         "calibration": {"applied": False},
     }
+    if occlusion_summary is not None:
+        response["occlusion"] = occlusion_summary
+    return response
