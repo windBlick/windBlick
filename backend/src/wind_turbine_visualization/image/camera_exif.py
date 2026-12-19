@@ -67,6 +67,7 @@ class CameraExif:
     sensor_height_mm: ExifValue | None = None
     horizontal_fov_deg: ExifValue | None = None
     is_dji_drone: bool = False
+    original_timestamp: tuple[str, str] | None = None
 
 
 def _ifd(exif: Image.Exif, group: ExifTags.IFD) -> dict[int, object]:
@@ -430,6 +431,8 @@ def read_camera_exif(
     """Read camera tags before applying the image's EXIF orientation."""
     gps = _ifd(exif, ExifTags.IFD.GPSInfo)
     camera = _ifd(exif, ExifTags.IFD.Exif)
+    original_time = _text(camera.get(TAG.DateTimeOriginal))
+    original_offset = _text(camera.get(TAG.OffsetTimeOriginal))
     focal_mm = _number(camera.get(TAG.FocalLength))
     focal = (
         ExifValue(focal_mm, ("FocalLength",))
@@ -469,4 +472,7 @@ def read_camera_exif(
         sensor_height_mm=height,
         horizontal_fov_deg=_horizontal_fov(camera, size, orientation, focal, width),
         is_dji_drone=is_dji_drone,
+        original_timestamp=(original_time, original_offset)
+        if original_time and original_offset
+        else None,
     )

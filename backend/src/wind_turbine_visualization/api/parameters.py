@@ -245,6 +245,7 @@ class VisualizationParameters(_ParametersModel):
     """The transport model for one v0.1 visualization request."""
 
     api_version: Literal["0.1"]
+    visualization: Literal["schematic", "blender"] = "schematic"
     image: ImageAssertions = Field(default_factory=ImageAssertions)
     camera: CameraOverrides = Field(default_factory=CameraOverrides)
     assume_turbines_in_frame: bool = False

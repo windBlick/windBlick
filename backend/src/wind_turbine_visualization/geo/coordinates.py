@@ -6,6 +6,7 @@ from functools import cache
 from typing import Self
 
 from pyproj import Proj, Transformer
+from pyproj.enums import TransformDirection
 
 WORKING_CRS = "EPSG:25832"
 
@@ -29,6 +30,15 @@ class ProjectedPosition:
             for value in (self.easting_m, self.northing_m, self.elevation_m)
         ):
             raise ValueError("Easting, northing and elevation must be finite")
+
+    def to_wgs84(self) -> tuple[float, float]:
+        """Return longitude and latitude in degrees, in that order."""
+        return _wgs84_to_utm().transform(
+            self.easting_m,
+            self.northing_m,
+            direction=TransformDirection.INVERSE,
+            errcheck=True,
+        )
 
     @classmethod
     def from_wgs84(

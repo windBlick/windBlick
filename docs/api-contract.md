@@ -93,6 +93,7 @@ R = required in the JSON request; O = optional in the request. All camera fields
 | Field | Type | Required | Meaning / validation |
 | --- | --- | --- | --- |
 | `api_version` | String literal | R | `"0.1"`. |
+| `visualization` | Enum | O | `schematic` (default) or `blender`. Both modes return a composited PNG. |
 | `image` | ImageDescription | O | Optional assertions about the backend-normalized image; the binary multipart image is still required. |
 | `camera` | CameraOverrides | O | Partial, independently editable camera overrides. Omitting them enables EXIF and terrain defaults. |
 | `turbines` | Turbine[] | R | 1–100 complete turbine records. Input order also defines fallback numbering. |
@@ -118,6 +119,14 @@ Pixel centres use origin `(0, 0)` at the top-left, x rightwards and y downwards.
 Set `"assume_turbines_in_frame": true` at the request root when testing photos where the supplied turbines are expected in the image. Supply the other required camera values as usual. The mode needs a usable EXIF heading and an omitted `camera.orientation.heading_deg`.
 
 If no silhouette of any selected turbine intersects the raster at the EXIF heading, test offsets of +90°, −90°, and +180°. Apply an offset only when exactly one alternative places at least part of a turbine in the image. Keep the EXIF heading if the original projection already intersects the raster or the alternatives give zero or multiple matches. The check uses the same geometry as the renderer. A match establishes geometric intersection only.
+
+### Blender visualization
+
+Set `"visualization": "blender"` at the request root. Blender uses the resolved camera and the same turbine dimensions, terrain elevations, foreground masking and output coordinates as the schematic mode. The CPU renderer scales each tower to its hub height and each rotor independently to its diameter. The assembly uses a generic tower profile and a fixed observer-facing rotor with red and white blade tips. The render works on the projected mesh's padded pixel rectangle and composites each turbine back onto the full photo. Foreground masking uses the existing approximation at the turbine plane.
+
+An explicit `image.captured_at` takes precedence over EXIF `DateTimeOriginal` paired with `OffsetTimeOriginal`. The backend uses the camera location and timestamp to calculate true-north solar azimuth and elevation. Direct sunlight is added when the sun is above the horizon. Missing or unusable timestamps and sun elevations below the horizon use diffuse lighting. The lighting estimates the solar direction and uses a generic sky and exposure.
+
+Blender runs in a single subprocess per request. A 30-second limit applies to that subprocess. Its work is also bounded by 40 million crop pixels across all turbines. The API reports `503 BLENDER_UNAVAILABLE`, `503 BLENDER_TIMEOUT`, or `422 BLENDER_WORK_LIMIT` when the selected renderer cannot complete. The [backend setup](../backend/README.md#blender-rendering) documents the pinned runtime and model.
 
 ### Experimental DOM1 occlusion
 
@@ -286,19 +295,22 @@ Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the PNG inline as b
 | --- | --- | --- |
 | `api_version` | `"0.1"` | Contract version. |
 | `request_id` | String | Opaque server-generated correlation ID. |
+| `visualization` | Enum | The renderer used, `schematic` or `blender`. |
+| `lighting` | Object | Blender only. Contains `mode` (`sun_and_sky` or `diffuse_sky`), `source` (`request`, `exif`, or `unspecified`), and `sun_azimuth_deg` and `sun_elevation_deg`. The angles are null when no usable capture time is available. |
+| `blender_render_ms` | Integer | Blender only. Subprocess and layer generation time, including Blender startup. |
 | `image` | Object | `mime_type: "image/png"`, `encoding: "base64"`, `data` (base64 without a data-URL prefix), `width_px`, `height_px`. Output uses the backend-normalized raster dimensions, which may swap after EXIF orientation handling. |
 | `camera_used` | Object | Effective `position` (`easting_m`, `northing_m` in EPSG:25832 and elevation in DHHN2016/NHN) and `orientation` plus normalized `intrinsics: {fx_px, fy_px, cx_px, cy_px}`. Contains the effective values from overrides, EXIF and terrain. |
 | `camera_value_sources` | Object | JSON Pointer into `camera_used` → `{source, input_paths?, exif_tags?, xmp_tags?, dataset?}`. `source` is `override`, `exif`, or `derived`. Record each effective numeric camera value. Projected axes calculated from geographic or EXIF inputs use `derived` and identify the input fields and/or EXIF tags. An explicit projected axis retains `override`. Derived camera elevation carries `dataset: "nrw_dgm1"`. `input_paths` is an optional array of JSON Pointers into the submitted parameters; `exif_tags` and `xmp_tags` list the metadata fields used for the value. Derived intrinsics identify the supplied fields and/or tags used; image-centre defaults come from normalized raster dimensions and the stated pinhole model. Tag names only, never a full raw EXIF dump. Client provenance is supplementary, not a replacement for backend resolution provenance. |
 | `turbines` | TurbineResult[] | One result per requested turbine, in request order. |
 | `warnings` | Warning[] | Always present, possibly empty; no warning-as-success replacement for invalid required inputs. |
 | `calibration` | Object | `{ "applied": false }` in v0.1. |
-| `occlusion` | Object | Present when enabled. Contains `dataset: "nrw_dom1"`, effective `min_distance_m` and `elapsed_ms` (overlay stage including DOM1, excluding DGM1, upload and PNG encoding). |
+| `occlusion` | Object | Present when enabled. Contains `dataset: "nrw_dom1"`, effective `min_distance_m` and `elapsed_ms`, measured from the first DOM1 work through compositing. |
 
 `TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `base_elevation` (used `value_m`, `datum`, `source: "backend_model"` and `dataset: "nrw_dgm1"`), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes are `drawn` (including partially masked and clipped turbines), `outside_frame`, `behind_camera`, and, with DOM1 enabled, `occluded` (the projected silhouette has no visible pixels). Projection coordinates can be outside image bounds. The projected hub is omitted if it is not projectable. Draw order is deterministic, with farther turbines first and ties by request order. Silhouette polygons are clipped to the near plane and image borders before perspective projection.
 
 With masking enabled, each in-frame result includes `occlusion`. `{ "status": "applied", "hidden_fraction": 0.25 }` means the mask removed 25% of that turbine's in-frame silhouette pixels before compositing. A skipped mask returns `{ "status": "skipped", "reason": "no_data" }` with `DSM_OCCLUSION_SKIPPED`. The possible reasons are `no_data`, `unavailable`, `work_limit`, and `time_limit`. `DSM_OCCLUSION_ESTIMATED` qualifies the requested visualization, and `TURBINE_OCCLUDED` identifies a fully masked turbine.
 
-`style` contains the effective `color_hex` (`#RRGGBB`) and `category` (`uniform`, `operating`, or `approved`). An example initial uniform style is `{"color_hex":"#2563EB","category":"uniform"}`; a future palette can reuse the submitted status field without changing the request.
+`style` contains a `color_hex` (`#RRGGBB`) and a `category`. The schematic renderer uses `uniform` and blue. Blender uses `model`, with `color_hex` giving the nominal model swatch.
 
 `Warning` is `{code, message, path?, turbine_id?}`; `path` is a JSON Pointer into `parameters`. Example codes: `PINHOLE_APPROXIMATION`, `SCHEMATIC_ROTOR_ORIENTATION`, `TURBINE_OUTSIDE_FRAME`, `TURBINE_BEHIND_CAMERA`, `NO_TURBINES_DRAWN`. Human-readable messages are not stable identifiers. An estimated camera elevation adds `CAMERA_HEIGHT_ASSUMED` with `offset_m`.
 

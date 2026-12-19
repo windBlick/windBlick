@@ -151,6 +151,11 @@ class CameraProjection:
         """Return the viewing azimuth in degrees clockwise from true north."""
         return self._heading_deg
 
+    @property
+    def intrinsics(self) -> CameraIntrinsics:
+        """Return the intrinsics of this projection's normalized photo."""
+        return self._intrinsics
+
     def with_heading(self, heading_deg: float) -> "CameraProjection":
         """Build a projection with a different azimuth in [0, 360) degrees."""
         return CameraProjection(
