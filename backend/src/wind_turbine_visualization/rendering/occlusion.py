@@ -1,12 +1,18 @@
 """Project a DOM1 foreground occlusion mask onto the schematic turbine plane."""
 
 import math
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from itertools import pairwise
 
 from wind_turbine_visualization.camera.projection import CameraProjection, PixelPoint
 from wind_turbine_visualization.geo.coordinates import ProjectedPosition
-from wind_turbine_visualization.geo.dsm import DsmLookup, SurfaceGrid
+from wind_turbine_visualization.geo.dsm import (
+    SURFACE_TILE_SIZE_M,
+    DsmLookup,
+    SurfaceTile,
+)
 from wind_turbine_visualization.rendering.turbine_geometry import (
     Point3D,
     TurbineGeometry,
@@ -18,59 +24,67 @@ _PROFILE_SPACING_M = 1.0
 _TARGET_MARGIN_M = 1.5
 
 
-def _grid_steps(
-    origin: float, delta: float, entry: float
-) -> tuple[int, int, float, float]:
-    cell = math.floor(origin + entry * delta)
-    if delta == 0:
-        return cell, 0, math.inf, math.inf
-    step = 1 if delta > 0 else -1
-    boundary = cell + (step > 0)
-    return cell, step, (boundary - origin) / delta, 1 / abs(delta)
-
-
-def _horizon_height(
-    grid: SurfaceGrid,
+def _ray_cells(
     origin: ProjectedPosition,
     east_m: float,
     north_m: float,
+    entry: float,
+    end: float,
     *,
-    min_distance_m: float,
+    spacing_m: int = 1,
+) -> Iterator[tuple[int, int, float, float]]:
+    """Yield the grid indices and ray intervals for cells with positive intersection."""
+    origin_east, origin_north = origin.easting_m, origin.northing_m
+    east = math.floor((origin_east + entry * east_m) / spacing_m)
+    north = math.floor((origin_north + entry * north_m) / spacing_m)
+    step_east = 1 if east_m > 0 else -1
+    step_north = 1 if north_m > 0 else -1
+    boundary_east = (east + (step_east > 0)) * spacing_m
+    boundary_north = (north + (step_north > 0)) * spacing_m
+    inverse_east = 1 / east_m if east_m else 0
+    inverse_north = 1 / north_m if north_m else 0
+    next_east = (boundary_east - origin_east) * inverse_east if east_m else math.inf
+    next_north = (
+        (boundary_north - origin_north) * inverse_north if north_m else math.inf
+    )
+    stride_east = spacing_m * step_east
+    stride_north = spacing_m * step_north
+
+    while entry < end:
+        exit_at = min(next_east, next_north, end)
+        if exit_at > entry:
+            yield east, north, entry, exit_at
+        # Use absolute grid boundaries so tile and metre traversals agree at corners.
+        if next_east <= exit_at:
+            east += step_east
+            boundary_east += stride_east
+            next_east = (boundary_east - origin_east) * inverse_east
+        if next_north <= exit_at:
+            north += step_north
+            boundary_north += stride_north
+            next_north = (boundary_north - origin_north) * inverse_north
+        entry = max(entry, exit_at)
+
+
+def _horizon_height(
+    cell_height: Callable[[int, int], float],
+    origin: ProjectedPosition,
+    ray: tuple[float, float, float, float],
+    *,
     lowest_up_m: float,
     highest_up_m: float,
 ) -> float:
     """Find the greatest apparent surface height on the target plane, in local up."""
-    ray_length_m = math.hypot(east_m, north_m)
-    if ray_length_m <= min_distance_m + _TARGET_MARGIN_M:
-        return lowest_up_m
-    entry = min_distance_m / ray_length_m
-    end = 1 - _TARGET_MARGIN_M / ray_length_m
-
-    east, step_east, next_east, stride_east = _grid_steps(
-        origin.easting_m, east_m, entry
-    )
-    north, step_north, next_north, stride_north = _grid_steps(
-        origin.northing_m, north_m, entry
-    )
     horizon = lowest_up_m
-    while entry < end:
-        exit_at = min(next_east, next_north, end)
-        if exit_at > entry:
-            height_m = grid.cell_height(east, north) - origin.elevation_m
-            # Each cell is constant-height. Use the end of its ray interval with
-            # the greatest elevation angle, even when the surface is below eye level.
-            if height_m > 0:
-                apparent_up_m = height_m / entry if entry else math.inf
-            else:
-                apparent_up_m = height_m / exit_at
-            horizon = max(horizon, apparent_up_m)
-        if next_east <= exit_at:
-            east += step_east
-            next_east += stride_east
-        if next_north <= exit_at:
-            north += step_north
-            next_north += stride_north
-        entry = max(entry, exit_at)
+    for east, north, entry, exit_at in _ray_cells(origin, *ray):
+        height_m = cell_height(east, north) - origin.elevation_m
+        # Each cell is constant-height. Use the end of its ray interval with
+        # the greatest elevation angle, even when the surface is below eye level.
+        if height_m > 0:
+            apparent_up_m = height_m / entry if entry else math.inf
+        else:
+            apparent_up_m = height_m / exit_at
+        horizon = max(horizon, apparent_up_m)
     return min(horizon, highest_up_m)
 
 
@@ -134,17 +148,48 @@ class SurfaceOcclusion:
         lowest_up_m = base_local[2] + min(0, geometry.blade_tip_clearance_meters) - 1
         highest_up_m = base_local[2] + geometry.total_height_meters + 1
         segment_count = math.ceil(2 * half_width_m / _PROFILE_SPACING_M)
-        profile: list[tuple[float, float]] = []
-        with self.lookup.window(bounds) as grid:
-            for index in range(segment_count + 1):
+        offsets = [
+            half_width_m * (2 * index / segment_count - 1)
+            for index in range(segment_count + 1)
+        ]
+        rays = []
+        for across_m in offsets:
+            east_m = delta_east + across_m * grid_right[0]
+            north_m = delta_north + across_m * grid_right[1]
+            length_m = math.hypot(east_m, north_m)
+            rays.append(
+                (
+                    east_m,
+                    north_m,
+                    self.min_distance_m / length_m,
+                    1 - _TARGET_MARGIN_M / length_m,
+                )
+            )
+
+        if self.lookup.needs_tiles(bounds):
+            tiles: set[SurfaceTile] = set()
+            for ray in rays:
                 self.lookup.check_deadline()
-                across_m = half_width_m * (2 * index / segment_count - 1)
+                tiles.update(
+                    (east, north)
+                    for east, north, _, _ in _ray_cells(
+                        self.origin, *ray, spacing_m=SURFACE_TILE_SIZE_M
+                    )
+                )
+            self.lookup.prepare_tiles(tiles)
+            coverage = nullcontext(self.lookup)
+        else:
+            coverage = self.lookup.window(bounds)
+
+        profile: list[tuple[float, float]] = []
+        with coverage as grid:
+            cell_height = grid.cell_height
+            for across_m, ray in zip(offsets, rays, strict=True):
+                self.lookup.check_deadline()
                 height_m = _horizon_height(
-                    grid,
+                    cell_height,
                     self.origin,
-                    delta_east + across_m * grid_right[0],
-                    delta_north + across_m * grid_right[1],
-                    min_distance_m=self.min_distance_m,
+                    ray,
                     lowest_up_m=lowest_up_m,
                     highest_up_m=highest_up_m,
                 )

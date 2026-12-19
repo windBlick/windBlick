@@ -1,6 +1,7 @@
 """Prepare a rendering request and serialize the result for the API."""
 
 from base64 import b64encode
+from contextlib import ExitStack
 from io import BytesIO
 
 from pyproj.exceptions import ProjError
@@ -151,7 +152,7 @@ def render_visualization(
     """Validate the upload and return a rendered PNG with diagnostics."""
     parameters = parse_parameters(upload.parameters)
     image = _load_image(upload)
-    with image.image:
+    with image.image, ExitStack() as resources:
         _check_image(parameters, image)
         terrain = DgmElevationLookup()
         camera = resolve_camera(
@@ -204,9 +205,11 @@ def render_visualization(
             )
         occlusion = None
         if parameters.occlusion.enabled:
+            surface_lookup = DsmLookup()
+            resources.callback(surface_lookup.close)
             occlusion = SurfaceOcclusion(
                 origin=camera.position,
-                lookup=DsmLookup(),
+                lookup=surface_lookup,
                 min_distance_m=parameters.occlusion.min_distance_m,
             )
         overlay = render_turbine_overlay(

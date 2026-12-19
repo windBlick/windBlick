@@ -135,7 +135,9 @@ For each projected turbine, the backend traces sightlines spaced about 1 m apart
 
 The 20 m exclusion is an initial allowance for uncertain camera positions. Set it to `0` to check the near foreground or increase it to test sensitivity. A larger value can ignore real foreground obstacles. The last 1.5 m of each ray are also excluded to avoid returns from the selected turbine itself. The result depends on the camera position, height, heading, pitch, roll, lens model, and the resolution and date of the surface scan. DOM1 treats each cell as a solid surface, so it can mask through foliage gaps or miss smaller or newer objects.
 
-DOM1 is enabled by default and adds external I/O and work proportional to the raster windows and sightlines. The backend checks a shared 30-second budget between reads and rays, uses socket timeouts of up to 10 seconds, and limits the native grid to 2 million cells per window and 6 million across a request. This budget applies to DOM1 processing. If a turbine's window or sightlines cannot be evaluated, the API renders that turbine without masking and reports the reason. Already evaluated masks still apply.
+DOM1 is enabled by default. The backend fetches compact areas in one window. For bounding windows larger than 1 million cells, it selects the 256 m grid tiles crossed by the sightlines and groups adjacent tiles in each row into WCS windows. It loads up to four of those windows concurrently and reuses tiles across turbines within the request. Sightlines still use the native 1 m cells and the same camera and target exclusions.
+
+The backend checks a shared 30-second DOM1 budget between reads and rays, uses socket timeouts of up to 10 seconds, and limits downloads to 2 million cells per window and 6 million across a request. If the required cells are unavailable or the limits are exceeded, the API renders that turbine without masking and reports the reason. Already evaluated masks still apply.
 
 ### Camera position and orientation
 

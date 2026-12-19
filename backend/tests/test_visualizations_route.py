@@ -190,6 +190,43 @@ def test_dom1_ignores_surface_returns_at_the_turbine(
     assert result["turbines"][0]["occlusion"]["hidden_fraction"] == 0
 
 
+def test_dom1_masks_a_turbine_across_a_long_diagonal(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = []
+
+    @contextmanager
+    def open_grid(_lookup, bounds):
+        requests.append(bounds)
+        west, south, east, north = bounds
+        with Image.new("F", (east - west, north - south), 74) as raster:
+            obstacle_north = 5_763_000
+            if south <= obstacle_north < north:
+                row = north - 1 - obstacle_north
+                ImageDraw.Draw(raster).line((0, row, raster.width - 1, row), fill=105)
+            yield SurfaceGrid(raster, west, north, -9999)
+
+    monkeypatch.setattr(DsmLookup, "_open_grid", open_grid)
+    parameters["camera"]["orientation"]["heading_deg"] = 45
+    parameters["camera"]["intrinsics"].update(fx_px=1_400, fy_px=1_400)
+    parameters["turbines"][0].update(
+        position={"easting_m": 504_000, "northing_m": 5_765_000},
+        hub_height_m=100,
+        rotor_diameter_m=100,
+    )
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()["turbines"][0]
+    assert result["outcome"] == "drawn"
+    assert result["occlusion"]["status"] == "applied"
+    assert 0 < result["occlusion"]["hidden_fraction"] < 1
+    assert len(requests) > 1
+    assert (
+        sum((east - west) * (north - south) for west, south, east, north in requests)
+        < 3_000_000
+    )
+
+
 def test_dom1_does_not_query_for_a_turbine_behind_the_camera(
     client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
