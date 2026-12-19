@@ -1,0 +1,23 @@
+{
+	admin off
+	persist_config off
+}
+
+:8080 {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy {$WINDBLICK_BACKEND_UPSTREAM:backend:8000}
+	}
+
+	handle /wfs/umwelt/erneuerbare_energien_wfs {
+		uri strip_prefix /wfs
+		reverse_proxy https://www.wfs.nrw.de
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
