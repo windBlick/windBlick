@@ -1,0 +1,14 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "${WINDBLICK_BIND_IP:-127.0.0.1}:${WINDBLICK_BACKEND_PORT:-8000}:8000"
+
+  frontend:
+    build: ./frontend
+    environment:
+      WINDBLICK_BACKEND_UPSTREAM: "${WINDBLICK_BACKEND_UPSTREAM:-backend:8000}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${WINDBLICK_BIND_IP:-127.0.0.1}:${WINDBLICK_FRONTEND_PORT:-8080}:8080"
