@@ -20,8 +20,8 @@ MAX_MIN_DISTANCE_M = 500.0
 _COVERAGE_BOUNDS = (278_000, 5_560_000, 536_000, 5_828_000)
 _WINDOW_CELL_LIMIT = 2_000_000
 _REQUEST_CELL_LIMIT = 6_000_000
-_TIME_BUDGET_S = 10.0
-_SOCKET_TIMEOUT_S = 3.0
+_TIME_BUDGET_S = 30.0
+_SOCKET_TIMEOUT_S = 10.0
 
 type SurfaceBounds = tuple[int, int, int, int]
 type SkipReason = Literal["no_data", "work_limit", "time_limit", "unavailable"]
