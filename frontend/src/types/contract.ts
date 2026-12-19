@@ -129,6 +129,7 @@ export interface FieldProvenance {
 
 export interface VisualizationParameters {
   api_version: typeof API_VERSION
+  visualization?: 'schematic' | 'blender'
   image?: { width_px?: number; height_px?: number; orientation?: 'normalized'; captured_at?: string }
   camera?: CameraOverrides
   assume_turbines_in_frame?: boolean
@@ -172,7 +173,7 @@ export interface TurbineResult {
   source: TurbineSource
   base_elevation?: ResolvedElevation
   outcome: TurbineOutcome
-  style: { color_hex: string; category: 'uniform' | TurbineStatus }
+  style: { color_hex: string; category: 'uniform' | 'model' | TurbineStatus }
   projected_hub_px?: PixelPoint
   occlusion?: TurbineOcclusion
 }
@@ -190,6 +191,14 @@ export interface ApiWarning {
 export interface VisualizationResponse {
   api_version: typeof API_VERSION
   request_id: string
+  visualization: 'schematic' | 'blender'
+  lighting?: {
+    mode: 'sun_and_sky' | 'diffuse_sky'
+    source: 'request' | 'exif' | 'unspecified'
+    sun_azimuth_deg: number | null
+    sun_elevation_deg: number | null
+  }
+  blender_render_ms?: number
   image: { mime_type: 'image/png'; encoding: 'base64'; data: string; width_px: number; height_px: number }
   camera_used: CameraUsed
   /** JSON Pointer into camera_used → where the effective value came from. */

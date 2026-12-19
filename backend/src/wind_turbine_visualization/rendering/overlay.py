@@ -80,6 +80,45 @@ def turbines_intersect_image(
     )
 
 
+def foreground_for_turbine(
+    turbine: TurbinePlacement,
+    base: Point3D,
+    camera: CameraProjection,
+    occlusion: SurfaceOcclusion | None,
+) -> tuple[list[tuple[PixelPoint, ...]], SkipReason | None]:
+    """Resolve the foreground mask or report why its terrain lookup failed."""
+    if occlusion is None:
+        return [], None
+    try:
+        return occlusion.hidden_polygons(
+            turbine_base=turbine.base,
+            base_local=base,
+            geometry=turbine.geometry,
+            camera=camera,
+        ), None
+    except DsmSkipped as exc:
+        return [], exc.reason
+
+
+def remove_foreground(
+    alpha: Image.Image,
+    hidden: list[tuple[PixelPoint, ...]],
+    left: int,
+    top: int,
+) -> float:
+    """Clear hidden pixels of a cropped alpha mask and return their fraction."""
+    if not hidden:
+        return 0.0
+    total = alpha.width * alpha.height - alpha.histogram()[0]
+    if not total:
+        return 0.0
+    draw = ImageDraw.Draw(alpha)
+    for polygon in hidden:
+        draw.polygon([(round(x) - left, round(y) - top) for x, y in polygon], fill=0)
+    removed = alpha.histogram()[0] - (alpha.width * alpha.height - total)
+    return removed / total
+
+
 def _paste_visible_turbine(
     image: Image.Image,
     silhouette: list[list[tuple[int, int]]],
@@ -95,15 +134,10 @@ def _paste_visible_turbine(
         draw = ImageDraw.Draw(mask)
         for polygon in silhouette:
             draw.polygon([(x - left, y - top) for x, y in polygon], fill=255)
-        total = mask.histogram()[255]
-        for polygon in hidden:
-            draw.polygon(
-                [(round(x) - left, round(y) - top) for x, y in polygon], fill=0
-            )
-        visible = mask.histogram()[255]
-        if visible:
+        hidden_fraction = remove_foreground(mask, hidden, left, top)
+        if hidden_fraction < 1:
             image.paste(OVERLAY_COLOR_HEX, (left, top, right, bottom), mask)
-    return (total - visible) / total
+    return hidden_fraction
 
 
 def render_turbine_overlay(
@@ -150,18 +184,9 @@ def render_turbine_overlay(
             )
             continue
 
-        hidden = []
-        skipped = None
-        if occlusion is not None:
-            try:
-                hidden = occlusion.hidden_polygons(
-                    turbine_base=turbines[index].base,
-                    base_local=base,
-                    geometry=geometry,
-                    camera=camera,
-                )
-            except DsmSkipped as exc:
-                skipped = exc.reason
+        hidden, skipped = foreground_for_turbine(
+            turbines[index], base, camera, occlusion
+        )
 
         if hidden:
             hidden_fraction = _paste_visible_turbine(rendered, silhouette, hidden)

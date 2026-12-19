@@ -22,6 +22,12 @@ FastAPI backend for the wind turbine visualization. Conventions: see [`AGENTS.md
 
 Visualization requests fetch terrain elevations from Geobasis NRW over HTTPS. The test suite uses local fixtures. [NRW DGM1 WCS](../docs/api-contract.md#nrw-dgm1-terrain-sampling)
 
+## Blender rendering
+
+Include `"visualization": "blender"` at the root of the multipart `parameters` JSON to request a 3D standstill. The Docker backend builds for `linux/amd64` and installs the pinned [Blender 5.3 Linux release](https://download.blender.org/release/Blender5.3/) and the [tevy Wind Turbine v2 LOD2 asset](https://tevy.dev/models/wind-turbine) under CC0 1.0. The Dockerfile verifies both downloads.
+
+For native development, set `WINDBLICK_BLENDER` to the Blender 5.3 executable and `WINDBLICK_TURBINE_MODEL` to the pinned [LOD2 GLB](https://tevy.dev/models/wind-turbine/v2/lod2.glb). The API launches Blender headlessly when requested. See the [API contract](../docs/api-contract.md#blender-visualization) for time and raster limits.
+
 ## Commands
 
 | Command | What it does |

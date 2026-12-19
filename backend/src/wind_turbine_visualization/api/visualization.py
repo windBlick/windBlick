@@ -37,6 +37,11 @@ from wind_turbine_visualization.image import (
     load_normalized_image,
 )
 from wind_turbine_visualization.image.normalization import NormalizedImage
+from wind_turbine_visualization.rendering.blender import (
+    BlenderRenderError,
+    render_blender_overlay,
+)
+from wind_turbine_visualization.rendering.lighting import resolve_lighting
 from wind_turbine_visualization.rendering.occlusion import SurfaceOcclusion
 from wind_turbine_visualization.rendering.overlay import (
     OVERLAY_COLOR_HEX,
@@ -54,6 +59,19 @@ OCCLUSION_SKIP_MESSAGES = {
     "unavailable": "The NRW surface model could not be loaded.",
     "time_limit": "The surface lookup or processing timed out.",
     "work_limit": "The surface window exceeded the processing limits.",
+}
+BLENDER_PROBLEMS = {
+    "unavailable": (503, "BLENDER_UNAVAILABLE", "The Blender renderer is unavailable."),
+    "timeout": (
+        503,
+        "BLENDER_TIMEOUT",
+        "The Blender render exceeded 30 seconds. Try fewer turbines.",
+    ),
+    "work_limit": (
+        422,
+        "BLENDER_WORK_LIMIT",
+        "The render crops are too large. Try a smaller photo or fewer turbines.",
+    ),
 }
 
 
@@ -212,13 +230,33 @@ def render_visualization(
                 lookup=surface_lookup,
                 min_distance_m=parameters.occlusion.min_distance_m,
             )
-        overlay = render_turbine_overlay(
-            image.image,
-            local_frame=local_frame,
-            camera=projection,
-            turbines=placements,
-            occlusion=occlusion,
-        )
+        lighting = None
+        blender_render_ms = None
+        if parameters.visualization == "blender":
+            lighting = resolve_lighting(
+                camera.position,
+                parameters.image.captured_at,
+                image.camera_exif.original_timestamp,
+            )
+            try:
+                overlay, blender_render_ms = render_blender_overlay(
+                    image.image,
+                    local_frame=local_frame,
+                    camera=projection,
+                    turbines=placements,
+                    occlusion=occlusion,
+                    lighting=lighting,
+                )
+            except BlenderRenderError as exc:
+                raise VisualizationProblem(*BLENDER_PROBLEMS[exc.code]) from exc
+        else:
+            overlay = render_turbine_overlay(
+                image.image,
+                local_frame=local_frame,
+                camera=projection,
+                turbines=placements,
+                occlusion=occlusion,
+            )
         occlusion_summary = None
         if occlusion is not None:
             occlusion_summary = {
@@ -237,9 +275,23 @@ def render_visualization(
         },
         {
             "code": "SCHEMATIC_ROTOR_ORIENTATION",
-            "message": "The schematic rotor faces the camera with one blade up.",
+            "message": "The rotor faces the camera in an illustrative pose.",
         },
     ]
+    if lighting is not None:
+        warnings.append(
+            {
+                "code": "BLENDER_LIGHTING_ESTIMATED",
+                "message": "Model proportions and lighting are approximate.",
+            }
+        )
+        if lighting["source"] == "unspecified":
+            warnings.append(
+                {
+                    "code": "CAPTURE_TIME_UNAVAILABLE",
+                    "message": "Capture time unresolved. Using diffuse sky light.",
+                }
+            )
     if occlusion_summary is not None:
         warnings.append(
             {
@@ -331,6 +383,11 @@ def render_visualization(
         ),
     }
     turbines = []
+    style = (
+        {"color_hex": "#D7DADD", "category": "model"}
+        if parameters.visualization == "blender"
+        else {"color_hex": OVERLAY_COLOR_HEX, "category": "uniform"}
+    )
     for index, (turbine, placement, result) in enumerate(
         zip(parameters.turbines, placements, overlay.turbines, strict=True)
     ):
@@ -346,7 +403,7 @@ def render_visualization(
                 "source": "backend_model",
                 "dataset": DGM_DATASET,
             },
-            "style": {"color_hex": OVERLAY_COLOR_HEX, "category": "uniform"},
+            "style": style,
         }
         if result.projected_hub_px is not None:
             x, y = result.projected_hub_px
@@ -395,6 +452,7 @@ def render_visualization(
     response = {
         "api_version": VERSION,
         "request_id": request_id,
+        "visualization": parameters.visualization,
         "image": {
             "mime_type": "image/png",
             "encoding": "base64",
@@ -410,4 +468,7 @@ def render_visualization(
     }
     if occlusion_summary is not None:
         response["occlusion"] = occlusion_summary
+    if lighting is not None:
+        response["lighting"] = lighting
+        response["blender_render_ms"] = blender_render_ms
     return response

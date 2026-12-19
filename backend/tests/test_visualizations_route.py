@@ -23,6 +23,7 @@ from wind_turbine_visualization.geo.dgm import (
 )
 from wind_turbine_visualization.geo.dsm import DsmLookup, DsmSkipped, SurfaceGrid
 from wind_turbine_visualization.image import normalization
+from wind_turbine_visualization.rendering import blender
 
 URL = "/api/v0/visualizations"
 PNG_TYPE = "image/png"
@@ -178,6 +179,58 @@ def test_dom1_near_exclusion_skips_nearby_wall(
     far = client.post(URL, files=_parts(parameters)).json()
     assert far["turbines"][0]["outcome"] == "drawn"
     assert far["turbines"][0]["occlusion"]["hidden_fraction"] == 0
+
+
+def test_blender_mode_uses_the_same_dom1_mask_and_reports_sun(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=85)
+
+    def render_layers(session, job):
+        assert job["size"] == RASTER_SIZE
+        assert job["lighting"]["source"] == "request"
+        assert job["turbines"][0]["hub_m"] == 30
+        assert job["turbines"][0]["radius_m"] == 10
+        with Image.new("RGBA", (7, 36), (214, 218, 223, 255)) as layer:
+            layer.save(session / "0.png")
+        return [{"outcome": "drawn", "bounds": [47, 15, 54, 51]}]
+
+    monkeypatch.setattr(blender, "_render_layers", render_layers)
+    parameters["visualization"] = "blender"
+    parameters["image"] = {"captured_at": "2026-06-21T12:00:00+02:00"}
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["visualization"] == "blender"
+    assert result["lighting"]["mode"] == "sun_and_sky"
+    assert result["lighting"]["sun_elevation_deg"] > 50
+    assert result["turbines"][0]["style"]["category"] == "model"
+    assert 0 < result["turbines"][0]["occlusion"]["hidden_fraction"] < 1
+    with Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as image:
+        assert image.getpixel((50, 25)) == (214, 218, 223)
+        assert image.getpixel((50, 40)) == (255, 255, 255)
+
+
+def test_blender_timeout_returns_problem(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timeout(*_args, **_kwargs):
+        raise blender.BlenderRenderError("timeout")
+
+    monkeypatch.setattr(blender, "_render_layers", timeout)
+    parameters["visualization"] = "blender"
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 503
+    assert response.json()["code"] == "BLENDER_TIMEOUT"
+
+
+def test_visualization_mode_is_validated(
+    client: TestClient, parameters: Parameters
+) -> None:
+    parameters["visualization"] = "animation"
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/visualization"
 
 
 def test_dom1_ignores_surface_returns_at_the_turbine(
