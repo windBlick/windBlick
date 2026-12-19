@@ -3,13 +3,14 @@
 import base64
 import json
 from collections.abc import Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from io import BytesIO
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, ImageDraw
 from PIL.TiffImagePlugin import IFDRational
 
 from wind_turbine_visualization.api import multipart, visualization
@@ -20,6 +21,7 @@ from wind_turbine_visualization.geo.dgm import (
     DgmNoData,
     DgmUnavailable,
 )
+from wind_turbine_visualization.geo.dsm import DsmLookup, DsmSkipped, SurfaceGrid
 from wind_turbine_visualization.image import normalization
 
 URL = "/api/v0/visualizations"
@@ -33,6 +35,11 @@ Parameters = dict[str, Any]
 def mock_terrain(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep HTTP geometry tests deterministic and offline."""
     monkeypatch.setattr(DgmElevationLookup, "elevation_at", lambda *_: 75.0)
+
+    def surface_unavailable(*_):
+        raise DsmSkipped("unavailable")
+
+    monkeypatch.setattr(DsmLookup, "window", surface_unavailable)
 
 
 @pytest.fixture
@@ -104,6 +111,124 @@ def _parts(
             ),
         ),
     ]
+
+
+def _surface_wall(monkeypatch: pytest.MonkeyPatch, *, distance_m: int, height_m: float):
+    @contextmanager
+    def window(_lookup, bounds):
+        west, south, east, north = bounds
+        with Image.new("F", (east - west, north - south), 74) as raster:
+            row = north - 1 - (5_761_000 + distance_m)
+            ImageDraw.Draw(raster).line((0, row, raster.width - 1, row), fill=height_m)
+            yield SurfaceGrid(raster, west, north, -9999)
+
+    monkeypatch.setattr(DsmLookup, "window", window)
+
+
+@pytest.mark.parametrize("roll_deg", [0, 90])
+def test_dom1_masks_lower_tower_in_image_coordinates(
+    client: TestClient,
+    parameters: Parameters,
+    monkeypatch: pytest.MonkeyPatch,
+    roll_deg: int,
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=85)
+    parameters["camera"]["orientation"]["roll_deg"] = roll_deg
+    parameters["occlusion"] = {"enabled": False}
+    with monkeypatch.context() as disabled:
+        disabled.setattr(
+            DsmLookup, "window", lambda *_, **__: pytest.fail("Unexpected WCS call")
+        )
+        baseline = client.post(URL, files=_parts(parameters))
+    assert baseline.status_code == 200
+    rendered = baseline.json()
+    assert "occlusion" not in rendered
+
+    del parameters["occlusion"]
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["occlusion"]["dataset"] == "nrw_dom1"
+    assert result["occlusion"]["min_distance_m"] == 20
+    assert result["turbines"][0]["outcome"] == "drawn"
+    mask = result["turbines"][0]["occlusion"]
+    assert mask["status"] == "applied"
+    assert 0 < mask["hidden_fraction"] < 1
+    # At 50 m the 10 m obstacle projects to 20 m height on the turbine plane.
+    lower_px, upper_px = ((50, 40), (50, 25)) if roll_deg == 0 else ((40, 50), (25, 50))
+    with (
+        Image.open(BytesIO(base64.b64decode(rendered["image"]["data"]))) as baseline,
+        Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as masked,
+    ):
+        assert baseline.getpixel(lower_px) == (37, 99, 235)
+        assert masked.getpixel(lower_px) == (255, 255, 255)
+        assert masked.getpixel(upper_px) == (37, 99, 235)
+
+
+def test_dom1_near_exclusion_skips_nearby_wall(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=15, height_m=85)
+    parameters["occlusion"] = {"min_distance_m": 0}
+    close = client.post(URL, files=_parts(parameters)).json()
+    assert close["turbines"][0]["outcome"] == "occluded"
+    assert close["turbines"][0]["occlusion"]["hidden_fraction"] == 1
+    assert "NO_TURBINES_DRAWN" not in {warning["code"] for warning in close["warnings"]}
+    del parameters["occlusion"]
+    far = client.post(URL, files=_parts(parameters)).json()
+    assert far["turbines"][0]["outcome"] == "drawn"
+    assert far["turbines"][0]["occlusion"]["hidden_fraction"] == 0
+
+
+def test_dom1_ignores_surface_returns_at_the_turbine(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=99, height_m=200)
+    parameters["occlusion"] = {"enabled": True}
+    result = client.post(URL, files=_parts(parameters)).json()
+    assert result["turbines"][0]["outcome"] == "drawn"
+    assert result["turbines"][0]["occlusion"]["hidden_fraction"] == 0
+
+
+def test_dom1_does_not_query_for_a_turbine_behind_the_camera(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        DsmLookup, "window", lambda *_, **__: pytest.fail("Unexpected WCS call")
+    )
+    parameters["camera"]["orientation"]["heading_deg"] = 180
+    parameters["occlusion"] = {"enabled": True}
+    result = client.post(URL, files=_parts(parameters)).json()
+    assert result["turbines"][0]["outcome"] == "behind_camera"
+    assert "occlusion" not in result["turbines"][0]
+
+
+def test_dom1_nodata_keeps_unmasked_turbine_and_reports_fallback(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=-9999)
+    parameters["occlusion"] = {"enabled": False}
+    baseline = client.post(URL, files=_parts(parameters)).json()
+    del parameters["occlusion"]
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["image"]["data"] == baseline["image"]["data"]
+    assert result["turbines"][0]["occlusion"] == {
+        "status": "skipped",
+        "reason": "no_data",
+    }
+    assert any(w["code"] == "DSM_OCCLUSION_SKIPPED" for w in result["warnings"])
+
+
+@pytest.mark.parametrize("value", [-1, 501, "10", None, True])
+def test_dom1_near_distance_requires_bounded_number(
+    client: TestClient, parameters: Parameters, value: object
+) -> None:
+    parameters["occlusion"] = {"enabled": True, "min_distance_m": value}
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/occlusion/min_distance_m"
 
 
 def _jpeg_with_camera_exif(

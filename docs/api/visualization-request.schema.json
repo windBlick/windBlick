@@ -18,6 +18,23 @@
       "default": false,
       "description": "Opt into testing right-angle offsets if the EXIF heading puts every turbine outside the image. Explicit headings take precedence."
     },
+    "occlusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "min_distance_m": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "default": 20,
+          "description": "Ignore surface cells along each sightline within this horizontal distance from the optical centre."
+        }
+      }
+    },
     "turbines": {
       "type": "array",
       "minItems": 1,
