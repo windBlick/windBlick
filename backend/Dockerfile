@@ -10,9 +10,29 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-ins
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
 
+FROM debian:bookworm-slim AS renderer
+ARG TARGETARCH
+RUN test "$TARGETARCH" = amd64 \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends xz-utils \
+  && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05 https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz /tmp/blender.tar.xz
+RUN mkdir -p /opt/blender \
+  && tar -xJf /tmp/blender.tar.xz -C /opt/blender --strip-components=1 \
+  && rm /tmp/blender.tar.xz
+ADD --checksum=sha256:aa80ea785a12f91d8fae1c25a776800f22b137b2fb95318228b832aa3f399d31 https://tevy.dev/models/wind-turbine/v2/lod2.glb /opt/blender/turbine.glb
+RUN chmod 644 /opt/blender/turbine.glb
+
 FROM python:3.13-slim-bookworm
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV WINDBLICK_BLENDER=/opt/blender/blender WINDBLICK_TURBINE_MODEL=/opt/blender/turbine.glb
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    libgl1 libgomp1 libsm6 libxcursor1 libxi6 libxinerama1 libxkbcommon0 libxrandr2 libxrender1 libxxf86vm1 \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=renderer /opt/blender /opt/blender
+RUN /opt/blender/blender --version
 COPY --from=build /app/.venv /app/.venv
 
 USER 10001:10001

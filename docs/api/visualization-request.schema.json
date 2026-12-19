@@ -7,6 +7,15 @@
     "api_version": {
       "const": "0.1"
     },
+    "visualization": {
+      "enum": ["schematic", "blender"],
+      "default": "schematic"
+    },
+    "animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "Return a looped rotor GIF in schematic mode."
+    },
     "image": {
       "$ref": "#/$defs/Image"
     },
@@ -66,6 +75,13 @@
     "turbines"
   ],
   "additionalProperties": false,
+  "if": {
+    "required": ["animation"],
+    "properties": { "animation": { "const": true } }
+  },
+  "then": {
+    "properties": { "visualization": { "const": "schematic" } }
+  },
   "$defs": {
     "Id": {
       "type": "string",

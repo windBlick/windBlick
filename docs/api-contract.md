@@ -56,7 +56,7 @@ Reject duplicate/missing parts and additional image files. In a browser, let `Fo
 
 The endpoint limits the total request body to 22 MiB including multipart overhead,
 the image to 20 MiB and 24 million decoded pixels, the JSON part to 1 MiB, the turbine
-list to 100 and the encoded PNG to 40 MiB before base64. Each server process allows
+list to 100 and the encoded image to 40 MiB before base64. Each server process allows
 two concurrent renders. A busy process returns `RENDER_CAPACITY_EXCEEDED`.
 
 ## 3. Shared types and general rules
@@ -93,6 +93,8 @@ R = required in the JSON request; O = optional in the request. All camera fields
 | Field | Type | Required | Meaning / validation |
 | --- | --- | --- | --- |
 | `api_version` | String literal | R | `"0.1"`. |
+| `visualization` | Enum | O | `schematic` (default) or `blender`. |
+| `animation` | Boolean | O | Defaults to `false` for PNG output. Set to `true` in schematic mode to return a looped GIF. |
 | `image` | ImageDescription | O | Optional assertions about the backend-normalized image; the binary multipart image is still required. |
 | `camera` | CameraOverrides | O | Partial, independently editable camera overrides. Omitting them enables EXIF and terrain defaults. |
 | `turbines` | Turbine[] | R | 1–100 complete turbine records. Input order also defines fallback numbering. |
@@ -109,7 +111,7 @@ R = required in the JSON request; O = optional in the request. All camera fields
 
 **Normalization:** Upload the original file by default; do not re-encode it merely to preview it or write corrections into EXIF. The backend reads metadata before applying EXIF rotation/reflection exactly once, then renders in the upright image frame. For example, a 1200 × 800 stored raster rotated by 90° produces an 800 × 1200 normalized raster. Optional dimension assertions describe that normalized result. An explicit `image.orientation: "normalized"` assertion conflicting with EXIF returns `IMAGE_NOT_NORMALIZED`. Missing orientation means identity; malformed/unsupported structural orientation returns `INVALID_IMAGE`. Preview, camera overrides, and future reference points must use the same normalized frame. EXIF-derived pose and intrinsics must be transformed into that frame together with the pixels.
 
-Cropping/resizing/re-encoding is not required for the MVP. If a client nevertheless submits an edited raster, it must remove stale camera tags and supply affected effective parameters, retaining only metadata that still applies. Missing values cannot be reconstructed from stripped EXIF. Do not copy private EXIF into the output PNG or logs; retain original uploads only for request processing. A suitable established orientation operation is documented by [Pillow ImageOps.exif_transpose](https://pillow.readthedocs.io/en/stable/reference/ImageOps.html#PIL.ImageOps.exif_transpose).
+Cropping/resizing/re-encoding is not required for the MVP. If a client nevertheless submits an edited raster, it must remove stale camera tags and supply affected effective parameters, retaining only metadata that still applies. Missing values cannot be reconstructed from stripped EXIF. Do not copy private EXIF into the output image or logs; retain original uploads only for request processing. A suitable established orientation operation is documented by [Pillow ImageOps.exif_transpose](https://pillow.readthedocs.io/en/stable/reference/ImageOps.html#PIL.ImageOps.exif_transpose).
 
 Pixel centres use origin `(0, 0)` at the top-left, x rightwards and y downwards. Valid reference-point centres satisfy `0 <= x_px <= width_px - 1` and `0 <= y_px <= height_px - 1`. Projection results may fall outside these bounds. Intrinsics and reference points always belong to this exact backend-normalized raster, not the preview's CSS dimensions.
 
@@ -118,6 +120,22 @@ Pixel centres use origin `(0, 0)` at the top-left, x rightwards and y downwards.
 Set `"assume_turbines_in_frame": true` at the request root when testing photos where the supplied turbines are expected in the image. Supply the other required camera values as usual. The mode needs a usable EXIF heading and an omitted `camera.orientation.heading_deg`.
 
 If no silhouette of any selected turbine intersects the raster at the EXIF heading, test offsets of +90°, −90°, and +180°. Apply an offset only when exactly one alternative places at least part of a turbine in the image. Keep the EXIF heading if the original projection already intersects the raster or the alternatives give zero or multiple matches. The check uses the same geometry as the renderer. A match establishes geometric intersection only.
+
+### Schematic rotor animation
+
+Set `"animation": true` at the request root. This requires `"visualization": "schematic"` or its default. The API returns `422 VALIDATION_ERROR` at `/animation` if Blender is selected.
+
+The generic three-blade rotor turns clockwise as seen from the front at an illustrative 12 rpm, close to the rated 12.1 rpm of the NREL 5 MW reference turbine. The renderer samples at 24 frames per second, or 3° per frame. The three blades repeat every 120°, so the GIF loops 40 samples in about 1.67 s. GIF delays use centiseconds, and identical consecutive frames can be stored as a single longer frame. [Reference turbine, Table 1-1](https://docs.nlr.gov/docs/fy09osti/38060.pdf#page=13) · [Adobe animation timing](https://helpx.adobe.com/ph_fil/animate/desktop/using/time.html) · [GIF89a specification](https://www.w3.org/Graphics/GIF/spec-gif89a.txt)
+
+The same DOM1 foreground is computed at most once per turbine and applied to every frame. GIFs use a shared indexed palette, composite transparency onto white, and have a maximum longer edge of 1280 pixels without upscaling. The photo and projected foreground use the same resizing transform. Camera intrinsics and projected hubs stay in the normalized input raster's coordinates. To map them to GIF pixels, apply `(pixel + 0.5) * output_size / source_size - 0.5` on each axis.
+
+### Blender visualization
+
+Set `"visualization": "blender"` at the request root. Blender uses the resolved camera and the same turbine dimensions, terrain elevations, foreground masking and output coordinates as the schematic mode. The renderer fits the shaft height to the hub height and scales the rotor, spinner and nacelle together to the rotor diameter. Tower width follows the geometric mean of the asset's hub-height and rotor-diameter scale factors. The tower taper, nacelle shape and red-white blade markings represent a generic model. The fixed rotor faces the observer. The renderer renders a padded rectangle around each projected mesh and composites it onto the full photo. Foreground masking uses the existing approximation at the turbine plane.
+
+An explicit `image.captured_at` takes precedence over EXIF `DateTimeOriginal` paired with `OffsetTimeOriginal`. The backend uses the camera location and timestamp to calculate true-north solar azimuth and elevation. Direct sunlight is added when the sun is above the horizon. Missing or unusable timestamps and sun elevations below the horizon use diffuse lighting. The lighting estimates the solar direction and uses a generic sky and exposure.
+
+Blender runs in a single subprocess per request. A 30-second limit applies to that subprocess. Its work is also bounded by 40 million crop pixels across all turbines. The API reports `503 BLENDER_UNAVAILABLE`, `503 BLENDER_TIMEOUT`, or `422 BLENDER_WORK_LIMIT` when the selected renderer cannot complete. The [backend setup](../backend/README.md#blender-rendering) documents the pinned runtime and model.
 
 ### Experimental DOM1 occlusion
 
@@ -280,31 +298,37 @@ The request schema is [visualization-request.schema.json](api/visualization-requ
 
 ## 8. Successful response
 
-Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the PNG inline as base64 so that image and diagnostics arrive together without server-side result storage. This adds approximately one third to the encoded image size; a binary/temporary-URL response can be considered later if measurements justify it.
+Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the rendered image inline as base64 so that image and diagnostics arrive together without server-side result storage. This adds approximately one third to the encoded image size; a binary/temporary-URL response can be considered later if measurements justify it.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `api_version` | `"0.1"` | Contract version. |
 | `request_id` | String | Opaque server-generated correlation ID. |
-| `image` | Object | `mime_type: "image/png"`, `encoding: "base64"`, `data` (base64 without a data-URL prefix), `width_px`, `height_px`. Output uses the backend-normalized raster dimensions, which may swap after EXIF orientation handling. |
+| `visualization` | Enum | The renderer used, `schematic` or `blender`. |
+| `lighting` | Object | Blender only. Contains `mode` (`sun_and_sky` or `diffuse_sky`), `source` (`request`, `exif`, or `unspecified`), and `sun_azimuth_deg` and `sun_elevation_deg`. The angles are null when no usable capture time is available. |
+| `blender_render_ms` | Integer | Blender only. Subprocess and layer generation time, including Blender startup. |
+| `image` | Object | `mime_type: "image/png"` or `"image/gif"`, `encoding: "base64"`, `data` (base64 without a data-URL prefix), and encoded `width_px`, `height_px`. PNG uses the normalized raster dimensions. GIF may be smaller. |
+| `animation` | Object | GIF only. Contains nominal `fps`, `rotor_rpm`, encoded `loop_duration_ms`, and the normalized input dimensions `source_width_px`, `source_height_px`. |
 | `camera_used` | Object | Effective `position` (`easting_m`, `northing_m` in EPSG:25832 and elevation in DHHN2016/NHN) and `orientation` plus normalized `intrinsics: {fx_px, fy_px, cx_px, cy_px}`. Contains the effective values from overrides, EXIF and terrain. |
 | `camera_value_sources` | Object | JSON Pointer into `camera_used` → `{source, input_paths?, exif_tags?, xmp_tags?, dataset?}`. `source` is `override`, `exif`, or `derived`. Record each effective numeric camera value. Projected axes calculated from geographic or EXIF inputs use `derived` and identify the input fields and/or EXIF tags. An explicit projected axis retains `override`. Derived camera elevation carries `dataset: "nrw_dgm1"`. `input_paths` is an optional array of JSON Pointers into the submitted parameters; `exif_tags` and `xmp_tags` list the metadata fields used for the value. Derived intrinsics identify the supplied fields and/or tags used; image-centre defaults come from normalized raster dimensions and the stated pinhole model. Tag names only, never a full raw EXIF dump. Client provenance is supplementary, not a replacement for backend resolution provenance. |
 | `turbines` | TurbineResult[] | One result per requested turbine, in request order. |
 | `warnings` | Warning[] | Always present, possibly empty; no warning-as-success replacement for invalid required inputs. |
 | `calibration` | Object | `{ "applied": false }` in v0.1. |
-| `occlusion` | Object | Present when enabled. Contains `dataset: "nrw_dom1"`, effective `min_distance_m` and `elapsed_ms` (overlay stage including DOM1, excluding DGM1, upload and PNG encoding). |
+| `occlusion` | Object | Present when enabled. Contains `dataset: "nrw_dom1"`, effective `min_distance_m` and `elapsed_ms`. For GIFs, the time covers foreground mask computation only. |
 
 `TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `base_elevation` (used `value_m`, `datum`, `source: "backend_model"` and `dataset: "nrw_dgm1"`), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes are `drawn` (including partially masked and clipped turbines), `outside_frame`, `behind_camera`, and, with DOM1 enabled, `occluded` (the projected silhouette has no visible pixels). Projection coordinates can be outside image bounds. The projected hub is omitted if it is not projectable. Draw order is deterministic, with farther turbines first and ties by request order. Silhouette polygons are clipped to the near plane and image borders before perspective projection.
 
 With masking enabled, each in-frame result includes `occlusion`. `{ "status": "applied", "hidden_fraction": 0.25 }` means the mask removed 25% of that turbine's in-frame silhouette pixels before compositing. A skipped mask returns `{ "status": "skipped", "reason": "no_data" }` with `DSM_OCCLUSION_SKIPPED`. The possible reasons are `no_data`, `unavailable`, `work_limit`, and `time_limit`. `DSM_OCCLUSION_ESTIMATED` qualifies the requested visualization, and `TURBINE_OCCLUDED` identifies a fully masked turbine.
 
-`style` contains the effective `color_hex` (`#RRGGBB`) and `category` (`uniform`, `operating`, or `approved`). An example initial uniform style is `{"color_hex":"#2563EB","category":"uniform"}`; a future palette can reuse the submitted status field without changing the request.
+For a GIF, a turbine is `drawn` if any frame shows it and `occluded` if it enters the frame but remains fully masked. The fraction describes the first frame with that outcome.
+
+`style` contains a `color_hex` (`#RRGGBB`) and a `category`. The schematic renderer uses `uniform` and blue. Blender uses `model`, with `color_hex` giving the nominal model swatch.
 
 `Warning` is `{code, message, path?, turbine_id?}`; `path` is a JSON Pointer into `parameters`. Example codes: `PINHOLE_APPROXIMATION`, `SCHEMATIC_ROTOR_ORIENTATION`, `TURBINE_OUTSIDE_FRAME`, `TURBINE_BEHIND_CAMERA`, `NO_TURBINES_DRAWN`. Human-readable messages are not stable identifiers. An estimated camera elevation adds `CAMERA_HEIGHT_ASSUMED` with `offset_m`.
 
 When the heading test mode applies an offset, the `EXIF_HEADING_TEST_ADJUSTED` warning also carries `original_heading_deg` (the EXIF-based angle after any magnetic declination conversion) and the signed `offset_deg`. Both are in degrees. `camera_used.orientation.heading_deg` reports the resulting angle. Its provenance is `derived` from the EXIF tags and `/assume_turbines_in_frame`.
 
-If valid turbines are all outside the image/behind the camera, return the normalized photo as PNG, all outcomes, and `NO_TURBINES_DRAWN`. If an internal geometry/rendering failure occurs, return an error, not a misleading successful unchanged image. Validation is atomic: one invalid record rejects the whole request; do not silently omit it.
+If valid turbines are all outside the image/behind the camera, return the photo in the requested output format, all outcomes, and `NO_TURBINES_DRAWN`. If an internal geometry/rendering failure occurs, return an error, not a misleading successful unchanged image. Validation is atomic: one invalid record rejects the whole request; do not silently omit it.
 
 ## 9. Errors and validation
 
