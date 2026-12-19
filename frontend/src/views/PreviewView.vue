@@ -50,7 +50,8 @@ const cameraRows = computed(() => {
   const c = res.value.camera_used
   const src = res.value.camera_value_sources
   const wgs = epsg25832ToWgs84(c.position)
-  const hfov = (2 * Math.atan(res.value.image.width_px / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
+  const sourceWidth = res.value.animation?.source_width_px ?? res.value.image.width_px
+  const hfov = (2 * Math.atan(sourceWidth / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
   return [
     {
       label: 'Position (WGS84)',
@@ -88,7 +89,8 @@ const cameraRows = computed(() => {
 function download() {
   const a = document.createElement('a')
   a.href = renderedUrl.value
-  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.png`
+  const extension = res.value.image.mime_type === 'image/gif' ? 'gif' : 'png'
+  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.${extension}`
   a.click()
 }
 </script>

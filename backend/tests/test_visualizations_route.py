@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import ExifTags, Image, ImageDraw
+from PIL import ExifTags, Image, ImageDraw, ImageSequence
 from PIL.TiffImagePlugin import IFDRational
 
 from wind_turbine_visualization.api import multipart, visualization
@@ -164,6 +164,110 @@ def test_dom1_masks_lower_tower_in_image_coordinates(
         assert baseline.getpixel(lower_px) == (37, 99, 235)
         assert masked.getpixel(lower_px) == (255, 255, 255)
         assert masked.getpixel(upper_px) == (37, 99, 235)
+
+
+def test_schematic_gif_rotates_and_reuses_dom1_mask(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=88)
+    window = DsmLookup.window
+    windows = []
+
+    def count_window(lookup, bounds):
+        windows.append(bounds)
+        return window(lookup, bounds)
+
+    monkeypatch.setattr(DsmLookup, "window", count_window)
+    parameters["animation"] = True
+    parameters["camera"]["intrinsics"] = {
+        "fx_px": 300,
+        "fy_px": 300,
+        "cx_px": 150,
+        "cy_px": 150,
+    }
+    image = _raster((301, 301))
+    response = client.post(URL, files=_parts(parameters, image))
+    assert response.status_code == 200
+    result = response.json()
+    assert len(windows) == 1
+    assert result["image"]["mime_type"] == "image/gif"
+    assert result["animation"] == {
+        "fps": 24,
+        "rotor_rpm": 12,
+        "loop_duration_ms": 1670,
+        "source_width_px": 301,
+        "source_height_px": 301,
+    }
+    assert result["turbines"][0]["outcome"] == "drawn"
+    assert 0 < result["turbines"][0]["occlusion"]["hidden_fraction"] < 1
+
+    # The wall's apparent height near the hub is 26 m, just below the hub.
+    # Check that moving blade pixels below it are masked throughout the loop.
+    rotor_frames = set()
+    durations = []
+    with Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as gif:
+        assert gif.format == "GIF"
+        assert gif.info["loop"] == 0
+        assert gif.n_frames == 40
+        for frame in ImageSequence.Iterator(gif):
+            durations.append(frame.info["duration"])
+            with frame.convert("RGB") as rgb, rgb.crop((116, 22, 185, 71)) as rotor:
+                assert rgb.getpixel((150, 65)) == (37, 99, 235)
+                assert rgb.getpixel((150, 110)) == (255, 255, 255)
+                with rgb.crop((116, 75, 185, 151)) as hidden:
+                    assert hidden.getcolors() == [(69 * 76, (255, 255, 255))]
+                rotor_frames.add(rotor.tobytes())
+    assert sum(durations) == 1670
+    assert set(durations) == {40, 50}
+    assert len(rotor_frames) > 30
+
+    parameters["occlusion"] = {"enabled": False}
+    response = client.post(URL, files=_parts(parameters, image))
+    assert response.status_code == 200
+    assert len(windows) == 1
+    with Image.open(BytesIO(base64.b64decode(response.json()["image"]["data"]))) as gif:
+        with gif.convert("RGB") as rgb:
+            assert rgb.getpixel((150, 110)) == (37, 99, 235)
+
+
+def test_schematic_gif_caps_resolution_and_keeps_source_pixel_coordinates(
+    client: TestClient, parameters: Parameters
+) -> None:
+    parameters["animation"] = True
+    parameters["occlusion"] = {"enabled": False}
+    parameters["camera"]["intrinsics"] = {
+        "fx_px": 800,
+        "fy_px": 800,
+        "cx_px": 799.5,
+        "cy_px": 399.5,
+    }
+    response = client.post(URL, files=_parts(parameters, _raster((1600, 800))))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["animation"]["source_width_px"] == 1600
+    assert result["image"]["width_px"] == 1280
+    assert result["image"]["height_px"] == 640
+    assert result["camera_used"]["intrinsics"]["fx_px"] == 800
+    assert result["turbines"][0]["projected_hub_px"] == {
+        "x_px": pytest.approx(799.5, abs=1),
+        "y_px": pytest.approx(159.5, abs=1),
+    }
+    with Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as gif:
+        assert gif.size == (1280, 640)
+        with gif.convert("RGB") as rgb:
+            assert rgb.getpixel((640, 200)) == (37, 99, 235)
+
+
+@pytest.mark.parametrize(
+    ("mode", "animation"), [("blender", True), ("schematic", "true")]
+)
+def test_animation_requires_schematic_mode_and_json_boolean(
+    client: TestClient, parameters: Parameters, mode: str, animation: bool | str
+) -> None:
+    parameters.update(visualization=mode, animation=animation)
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/animation"
 
 
 def test_dom1_near_exclusion_skips_nearby_wall(
@@ -1059,12 +1163,14 @@ def test_upload_and_output_byte_limits(
             rejected.status_code == 413
             and rejected.json()["code"] == "PARAMETERS_TOO_LARGE"
         )
-    monkeypatch.setattr(visualization, "MAX_PNG_BYTES", 20)
-    rejected = client.post(URL, files=_parts(parameters, data))
-    assert (
-        rejected.status_code == 503
-        and rejected.json()["code"] == "OUTPUT_LIMIT_EXCEEDED"
-    )
+    monkeypatch.setattr(visualization, "MAX_OUTPUT_IMAGE_BYTES", 20)
+    for animation in (False, True):
+        parameters["animation"] = animation
+        rejected = client.post(URL, files=_parts(parameters, data))
+        assert (
+            rejected.status_code == 503
+            and rejected.json()["code"] == "OUTPUT_LIMIT_EXCEEDED"
+        )
 
 
 def test_upload_request_limit_counts_stream_without_content_length(
