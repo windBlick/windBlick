@@ -37,6 +37,12 @@ from wind_turbine_visualization.image import (
     load_normalized_image,
 )
 from wind_turbine_visualization.image.normalization import NormalizedImage
+from wind_turbine_visualization.rendering.animation import (
+    FRAMES_PER_SECOND,
+    LOOP_DURATION_MS,
+    ROTOR_RPM,
+    render_turbine_animation,
+)
 from wind_turbine_visualization.rendering.blender import (
     BlenderRenderError,
     render_blender_overlay,
@@ -51,7 +57,7 @@ from wind_turbine_visualization.rendering.overlay import (
 )
 from wind_turbine_visualization.rendering.turbine_geometry import TurbineGeometry
 
-MAX_PNG_BYTES = 40 * 1024 * 1024
+MAX_OUTPUT_IMAGE_BYTES = 40 * 1024 * 1024
 HEADING_PATH = "/orientation/heading_deg"
 HEADING_TEST_INPUT = "/assume_turbines_in_frame"
 OCCLUSION_SKIP_MESSAGES = {
@@ -75,13 +81,13 @@ BLENDER_PROBLEMS = {
 }
 
 
-class _PngBuffer(BytesIO):
+class _ImageBuffer(BytesIO):
     def write(self, data: bytes) -> int:
-        if self.tell() + len(data) > MAX_PNG_BYTES:
+        if self.tell() + len(data) > MAX_OUTPUT_IMAGE_BYTES:
             raise VisualizationProblem(
                 503,
                 "OUTPUT_LIMIT_EXCEEDED",
-                "The output PNG is too large. Try a smaller photo.",
+                "The output image is too large. Try a smaller photo.",
             )
         return super().write(data)
 
@@ -232,6 +238,8 @@ def render_visualization(
             )
         lighting = None
         blender_render_ms = None
+        animation = None
+        buffer = resources.enter_context(_ImageBuffer())
         if parameters.visualization == "blender":
             lighting = resolve_lighting(
                 camera.position,
@@ -249,6 +257,15 @@ def render_visualization(
                 )
             except BlenderRenderError as exc:
                 raise VisualizationProblem(*BLENDER_PROBLEMS[exc.code]) from exc
+        elif parameters.animation:
+            animation = render_turbine_animation(
+                image.image,
+                buffer,
+                local_frame=local_frame,
+                camera=projection,
+                turbines=placements,
+                occlusion=occlusion,
+            )
         else:
             overlay = render_turbine_overlay(
                 image.image,
@@ -259,14 +276,27 @@ def render_visualization(
             )
         occlusion_summary = None
         if occlusion is not None:
+            elapsed_s = (
+                animation.foreground_elapsed_s
+                if animation is not None
+                else occlusion.lookup.elapsed_s
+            )
             occlusion_summary = {
                 "dataset": DSM_DATASET,
                 "min_distance_m": occlusion.min_distance_m,
-                "elapsed_ms": round(1000 * occlusion.lookup.elapsed_s),
+                "elapsed_ms": round(1000 * elapsed_s),
             }
-        with overlay.image, _PngBuffer() as buffer:
-            overlay.image.save(buffer, format="PNG")
-            encoded = b64encode(buffer.getbuffer()).decode("ascii")
+        if animation is not None:
+            render_results = animation.turbines
+            width, height = animation.size
+            mime_type = "image/gif"
+        else:
+            render_results = overlay.turbines
+            width, height = overlay.image.size
+            mime_type = "image/png"
+            with overlay.image:
+                overlay.image.save(buffer, format="PNG")
+        encoded = b64encode(buffer.getbuffer()).decode("ascii")
 
     warnings = [
         {
@@ -389,7 +419,7 @@ def render_visualization(
         else {"color_hex": OVERLAY_COLOR_HEX, "category": "uniform"}
     )
     for index, (turbine, placement, result) in enumerate(
-        zip(parameters.turbines, placements, overlay.turbines, strict=True)
+        zip(parameters.turbines, placements, render_results, strict=True)
     ):
         description = {
             "id": turbine.id,
@@ -440,7 +470,7 @@ def render_visualization(
             )
     if all(
         result.outcome in {"outside_frame", "behind_camera"}
-        for result in overlay.turbines
+        for result in render_results
     ):
         warnings.append(
             {
@@ -454,11 +484,11 @@ def render_visualization(
         "request_id": request_id,
         "visualization": parameters.visualization,
         "image": {
-            "mime_type": "image/png",
+            "mime_type": mime_type,
             "encoding": "base64",
             "data": encoded,
-            "width_px": image.width_px,
-            "height_px": image.height_px,
+            "width_px": width,
+            "height_px": height,
         },
         "camera_used": camera_used,
         "camera_value_sources": camera_sources,
@@ -468,6 +498,14 @@ def render_visualization(
     }
     if occlusion_summary is not None:
         response["occlusion"] = occlusion_summary
+    if animation is not None:
+        response["animation"] = {
+            "fps": FRAMES_PER_SECOND,
+            "rotor_rpm": ROTOR_RPM,
+            "loop_duration_ms": LOOP_DURATION_MS,
+            "source_width_px": image.width_px,
+            "source_height_px": image.height_px,
+        }
     if lighting is not None:
         response["lighting"] = lighting
         response["blender_render_ms"] = blender_render_ms
