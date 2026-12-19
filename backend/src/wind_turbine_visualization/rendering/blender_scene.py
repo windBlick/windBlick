@@ -11,8 +11,8 @@ from mathutils import Matrix, Vector
 
 _NEAR_M = 0.01
 _CROP_MARGIN_PX = 12
-_BAND_LENGTH_M = 6.0
-_TIP_ATTRIBUTE = "tip_distance_m"
+_MAX_TIP_BAND_LENGTH_M = 6.0
+_TIP_ATTRIBUTE = "tip_band_fraction"
 
 
 def _blade_material() -> bpy.types.Material:
@@ -21,10 +21,6 @@ def _blade_material() -> bpy.types.Material:
     tree = material.node_tree
     distance = tree.nodes.new("ShaderNodeAttribute")
     distance.attribute_name = _TIP_ATTRIBUTE
-    normalize = tree.nodes.new("ShaderNodeMath")
-    normalize.operation = "MULTIPLY"
-    normalize.inputs[1].default_value = 1 / (3 * _BAND_LENGTH_M)
-    tree.links.new(distance.outputs["Fac"], normalize.inputs[0])
     ramp = tree.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.interpolation = "CONSTANT"
     ramp.color_ramp.elements.new(1 / 3)
@@ -34,7 +30,7 @@ def _blade_material() -> bpy.types.Material:
         ramp.color_ramp.elements, (red, white, red, white), strict=True
     ):
         stop.color = color
-    tree.links.new(normalize.outputs[0], ramp.inputs["Fac"])
+    tree.links.new(distance.outputs["Fac"], ramp.inputs["Fac"])
     shader = tree.nodes.get("Principled BSDF")
     tree.links.new(ramp.outputs["Color"], shader.inputs["Base Color"])
     shader.inputs["Roughness"].default_value = 0.65
@@ -81,51 +77,66 @@ def _place_turbine(
         obj.name.partition(".")[0]: obj for obj in set(bpy.data.objects) - existing
     }
     _replace_textures(parts)
-    root, tower, rotor = (
-        parts[name] for name in ("wind-turbine", "body_paint", "rotor")
+    root, tower, nacelle, rotor = (
+        parts[name] for name in ("wind-turbine", "body_paint", "nacelle", "rotor")
     )
     hub = rotor.matrix_world.translation.copy()
-    bottom_z = min((tower.matrix_world @ vertex.co).z for vertex in tower.data.vertices)
-    tower_scale = hub_m / (hub.z - bottom_z)
+    tower_heights = [
+        (tower.matrix_world @ vertex.co).z for vertex in tower.data.vertices
+    ]
+    bottom_z, top_z = min(tower_heights), max(tower_heights)
+    blades = [parts[f"blade_{number}_paint"] for number in range(1, 4)]
+    blade_offsets = [
+        [blade.matrix_world @ vertex.co - hub for vertex in blade.data.vertices]
+        for blade in blades
+    ]
+    asset_radius_m = max(
+        math.hypot(vertex.x, vertex.z)
+        for offsets in blade_offsets
+        for vertex in offsets
+    )
+    rotor_scale = radius_m / asset_radius_m
+    # A generic tapered tower has no surveyed diameter. Blend the two available
+    # size scales so tower width is less sensitive to tall or compact towers.
+    width_scale = math.sqrt(hub_m / (hub.z - bottom_z) * rotor_scale)
+    # Fit the shaft to the rescaled nacelle joint and keep its height positive
+    # even for input dimensions with unusually low blade-tip clearance.
+    shaft_top_m = max(hub_m - (hub.z - top_z) * rotor_scale, hub_m / 2)
+    height_scale = shaft_top_m / (top_z - bottom_z)
 
-    # Scale the assembly to the requested hub height, including tower width.
-    # Adjust the blades in asset space to preserve their independent rotor radius.
-    for number in range(1, 4):
-        blade = parts[f"blade_{number}_paint"]
-        world = blade.matrix_world.copy()
-        inverse = world.inverted()
-        offsets = [world @ vertex.co - hub for vertex in blade.data.vertices]
+    marking_length_m = min(3 * _MAX_TIP_BAND_LENGTH_M, radius_m / 2)
+    for blade, offsets in zip(blades, blade_offsets, strict=True):
         tip = max(offsets, key=lambda offset: math.hypot(offset.x, offset.z))
-        tip_radial = Vector((tip.x, 0, tip.z))
-        blade_scale = radius_m / (tip_radial.length * tower_scale)
-        direction = tip_radial.normalized()
-        distance = blade.data.attributes.new(_TIP_ATTRIBUTE, "FLOAT", "POINT")
-        for vertex, offset, attribute in zip(
-            blade.data.vertices, offsets, distance.data, strict=True
-        ):
-            scaled = offset * blade_scale
-            vertex.co = inverse @ (hub + scaled)
-            attribute.value = max(0, radius_m - scaled.dot(direction) * tower_scale)
+        direction = Vector((tip.x, 0, tip.z)).normalized()
+        band = blade.data.attributes.new(_TIP_ATTRIBUTE, "FLOAT", "POINT")
+        for offset, attribute in zip(offsets, band.data, strict=True):
+            tip_distance_m = max(0, radius_m - offset.dot(direction) * rotor_scale)
+            attribute.value = tip_distance_m / marking_length_m
         blade.data.materials.clear()
         blade.data.materials.append(blade_material)
         for face in blade.data.polygons:
             face.material_index = 0
-        fitted_offsets = (world @ vertex.co - hub for vertex in blade.data.vertices)
-        realized = (
-            max(math.hypot(offset.x, offset.z) for offset in fitted_offsets)
-            * tower_scale
-        )
-        assert math.isclose(realized, radius_m, abs_tol=0.001)
-
     east, north, up = position
     # The asset's rotor faces south. Apply the yaw to its world matrix because
     # glTF imports can use quaternion rotation.
     yaw = math.atan2(-east, north)
+    placement = Matrix.Translation(Vector(position)) @ Matrix.Rotation(yaw, 4, "Z")
+    nacelle_world = nacelle.matrix_world.copy()
+    # Keep the rotor assembly's uniform scaling separate from the tower so
+    # the nacelle, spinner and blades retain their relative proportions.
+    nacelle.parent = None
     root.matrix_world = (
-        Matrix.Translation(Vector((east, north, up - bottom_z * tower_scale)))
-        @ Matrix.Rotation(yaw, 4, "Z")
-        @ Matrix.Scale(tower_scale, 4)
+        placement
+        @ Matrix.Diagonal((width_scale, width_scale, height_scale, 1))
+        @ Matrix.Translation(Vector((0, 0, -bottom_z)))
         @ root.matrix_world
+    )
+    nacelle.matrix_world = (
+        placement
+        @ Matrix.Translation(Vector((0, 0, hub_m)))
+        @ Matrix.Scale(rotor_scale, 4)
+        @ Matrix.Translation(Vector((0, 0, -hub.z)))
+        @ nacelle_world
     )
     bpy.context.view_layer.update()
     assert math.isclose(rotor.matrix_world.translation.z - up, hub_m, abs_tol=0.001)
