@@ -235,17 +235,19 @@ defineExpose({ fitAll })
     <div ref="el" class="map" role="application" aria-label="Map: select turbines and set the camera position" />
 
     <div class="top">
-      <span v-if="TURBINE_SOURCE_IS_DEMO" class="demo" title="The real NRW WFS adapter is not connected yet">Demo turbine data</span>
-      <label class="toggle">
-        <input v-model="showLayer" type="checkbox" role="switch" />
-        <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb" /></span>
-        NRW Turbines
-      </label>
-    </div>
+      <div class="top__row">
+        <span v-if="TURBINE_SOURCE_IS_DEMO" class="demo" title="The real NRW WFS adapter is not connected yet">Demo turbine data</span>
+        <label class="toggle">
+          <input v-model="showLayer" type="checkbox" role="switch" />
+          <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb" /></span>
+          NRW Turbines
+        </label>
+      </div>
 
-    <div class="legend" aria-label="Legend">
-      <span><i class="wb-wfs wb-wfs--operating" />Operating</span>
-      <span><i class="wb-wfs wb-wfs--approved" />Approved</span>
+      <div class="legend" aria-label="Legend">
+        <span><i class="wb-wfs wb-wfs--operating" />Operating</span>
+        <span><i class="wb-wfs wb-wfs--approved" />Approved</span>
+      </div>
     </div>
 
     <div class="hint" role="status">
@@ -277,6 +279,14 @@ defineExpose({ fitAll })
   right: 16px;
   z-index: 500;
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.top__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   align-items: center;
 }
@@ -334,10 +344,6 @@ defineExpose({ fitAll })
   outline-offset: 2px;
 }
 .legend {
-  position: absolute;
-  top: 60px;
-  right: 16px;
-  z-index: 500;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -378,6 +384,19 @@ defineExpose({ fitAll })
   height: 6px;
   border-radius: 50%;
   background: var(--green-900);
+}
+@media (max-width: 600px) {
+  /* Leave room for Leaflet's zoom buttons on the left */
+  .top {
+    top: 10px;
+    left: 56px;
+    right: 10px;
+  }
+  .hint {
+    left: 10px;
+    bottom: 10px;
+    padding: 6px 10px;
+  }
 }
 </style>
 

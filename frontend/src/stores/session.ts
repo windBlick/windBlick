@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
+  AnimationStyleOption,
   CameraElevationOverride,
   CameraField,
   CameraOverrideForm,
@@ -13,7 +14,12 @@ import type {
   VisualizationResponse,
 } from '../types'
 import { API_VERSION } from '../types/contract'
-import { approxHorizontalFov, loadImageSize, readExifHints } from '../lib/exif'
+import {
+  DEFAULT_SMARTPHONE_FOCAL_LENGTH_35MM,
+  approxHorizontalFov,
+  loadImageSize,
+  readExifHints,
+} from '../lib/exif'
 import { createVisualization } from '../api/visualizations'
 import { ApiProblem } from '../api/client'
 import { SAMPLE_CAMERA, loadSamplePhoto, sampleTurbines } from '../lib/sample'
@@ -46,9 +52,18 @@ export function buildParameters(
   overrides: CameraOverrideForm,
   turbines: Turbine[],
   overrideSource: FieldProvenance['source'],
+  animationStyle: AnimationStyleOption = 'schematic',
+  occlusionEnabled = true,
 ): VisualizationParameters {
   const o = overrides
-  const params: VisualizationParameters = { api_version: API_VERSION, turbines, reference_points: [] }
+  const params: VisualizationParameters = {
+    api_version: API_VERSION,
+    visualization: animationStyle === 'blender' ? 'blender' : 'schematic',
+    animation: animationStyle === 'schematic-animated',
+    occlusion: { enabled: occlusionEnabled },
+    turbines,
+    reference_points: [],
+  }
   const camera: NonNullable<VisualizationParameters['camera']> = {}
   const provenance: Record<string, FieldProvenance> = {}
 
@@ -93,7 +108,11 @@ export const useSessionStore = defineStore('session', () => {
   const overrides = ref<CameraOverrideForm>({ ...EMPTY_OVERRIDES })
   /** Whether the current override values come from the demo fixture or the user. */
   const overrideSource = ref<'user_input' | 'fixture'>('user_input')
+  /** True when horizontalFovDeg was filled from a smartphone lens estimate (no EXIF focal length). */
+  const fovIsEstimated = ref(false)
   const turbines = ref<Turbine[]>([])
+  const animationStyle = ref<AnimationStyleOption>('schematic')
+  const occlusionEnabled = ref(true)
 
   const result = ref<VisualizationResponse | null>(null)
   const loading = ref(false)
@@ -143,6 +162,7 @@ export const useSessionStore = defineStore('session', () => {
     await setPhoto(file, await readExifHints(file))
     overrides.value = { ...EMPTY_OVERRIDES }
     overrideSource.value = 'user_input'
+    fovIsEstimated.value = false
     turbines.value = []
     invalidate()
   }
@@ -150,18 +170,27 @@ export const useSessionStore = defineStore('session', () => {
   /** Load a photo taken directly in the browser along with its real-time sensor snapshot. */
   async function loadCapturedPhoto(file: File, sensors: CapturedSensorData) {
     const round = (v: number, digits: number) => Number(v.toFixed(digits))
+    // Check if ImageCapture preserved any EXIF metadata (e.g. focal length on some devices).
+    const fileExif = await readExifHints(file)
     const hasNorthHeading =
       sensors.headingDeg !== null && (sensors.headingSource === 'absolute' || sensors.headingSource === 'webkit')
     const hints: ExifHints = {
       position:
         sensors.latitude !== null && sensors.longitude !== null
           ? { lat: sensors.latitude, lon: sensors.longitude }
-          : null,
-      heading: hasNorthHeading ? { value: sensors.headingDeg!, reference: 'true' } : null,
-      gpsAltitudeM: sensors.altitudeM,
-      focalLength35mm: null,
+          : fileExif.position,
+      heading: hasNorthHeading ? { value: sensors.headingDeg!, reference: 'true' } : fileExif.heading,
+      gpsAltitudeM: sensors.altitudeM ?? fileExif.gpsAltitudeM,
+      focalLength35mm: fileExif.focalLength35mm,
     }
     await setPhoto(file, hints)
+
+    const hasExifFov = hints.focalLength35mm !== null && hints.focalLength35mm > 0
+    const estimatedFovDeg =
+      !hasExifFov && photo.value
+        ? Math.round(approxHorizontalFov(DEFAULT_SMARTPHONE_FOCAL_LENGTH_35MM, photo.value))
+        : null
+
     overrides.value = {
       ...EMPTY_OVERRIDES,
       latitude: sensors.latitude !== null ? round(sensors.latitude, 6) : null,
@@ -169,17 +198,21 @@ export const useSessionStore = defineStore('session', () => {
       headingDeg: hasNorthHeading ? round(sensors.headingDeg!, 1) : null,
       pitchDeg: sensors.pitchDeg !== null ? round(sensors.pitchDeg, 1) : null,
       rollDeg: sensors.rollDeg !== null ? round(sensors.rollDeg, 1) : null,
+      horizontalFovDeg: estimatedFovDeg,
     }
     overrideSource.value = 'user_input'
+    fovIsEstimated.value = estimatedFovDeg !== null
     turbines.value = []
     invalidate()
   }
 
-  /** Demo: bundled photo + fixture camera values + two fixture turbines. */
+  /** Demo: bundled real photo (EXIF read as for an upload) + its turbines. */
   async function loadSample() {
-    await setPhoto(await loadSamplePhoto(), { position: null, heading: null, gpsAltitudeM: null, focalLength35mm: null })
+    const file = await loadSamplePhoto()
+    await setPhoto(file, await readExifHints(file))
     overrides.value = { ...SAMPLE_CAMERA }
     overrideSource.value = 'fixture'
+    fovIsEstimated.value = false
     turbines.value = sampleTurbines()
     invalidate()
   }
@@ -187,6 +220,17 @@ export const useSessionStore = defineStore('session', () => {
   function setOverride(field: CameraField, value: number | null) {
     overrides.value = { ...overrides.value, [field]: value }
     overrideSource.value = 'user_input'
+    if (field === 'horizontalFovDeg') fovIsEstimated.value = false
+    invalidate()
+  }
+
+  /** Fill horizontalFovDeg from a typical smartphone lens preset for the current photo orientation. */
+  function applyLensPreset(focalLength35mm: number) {
+    if (!photo.value) return
+    const fov = Math.round(approxHorizontalFov(focalLength35mm, photo.value))
+    overrides.value = { ...overrides.value, horizontalFovDeg: fov }
+    overrideSource.value = 'user_input'
+    fovIsEstimated.value = true
     invalidate()
   }
 
@@ -202,13 +246,28 @@ export const useSessionStore = defineStore('session', () => {
     invalidate()
   }
 
-  async function generate(animateRotor = false): Promise<boolean> {
+  function setAnimationStyle(style: AnimationStyleOption) {
+    animationStyle.value = style
+    invalidate()
+  }
+
+  function setOcclusionEnabled(enabled: boolean) {
+    occlusionEnabled.value = enabled
+    invalidate()
+  }
+
+  async function generate(): Promise<boolean> {
     if (!photo.value || !turbines.value.length) return false
     loading.value = true
     problem.value = null
     try {
-      const params = buildParameters(overrides.value, turbines.value, overrideSource.value)
-      if (animateRotor) params.animation = true
+      const params = buildParameters(
+        overrides.value,
+        turbines.value,
+        overrideSource.value,
+        animationStyle.value,
+        occlusionEnabled.value,
+      )
       result.value = await createVisualization(photo.value.file, params)
       return true
     } catch (e) {
@@ -234,7 +293,10 @@ export const useSessionStore = defineStore('session', () => {
     photo,
     exif,
     overrides,
+    fovIsEstimated,
     turbines,
+    animationStyle,
+    occlusionEnabled,
     result,
     loading,
     problem,
@@ -246,8 +308,11 @@ export const useSessionStore = defineStore('session', () => {
     loadCapturedPhoto,
     loadSample,
     setOverride,
+    applyLensPreset,
     toggleTurbine,
     removeTurbine,
+    setAnimationStyle,
+    setOcclusionEnabled,
     generate,
   }
 })

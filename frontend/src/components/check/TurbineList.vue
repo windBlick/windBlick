@@ -28,46 +28,55 @@ const errorsFor = (i: number) =>
 
 <template>
   <section class="card panel">
-    <h2>Wind Turbines ({{ turbines.length }})</h2>
+    <h3 class="panel__heading">Wind Turbines ({{ turbines.length }})</h3>
 
-    <p v-if="!turbines.length" class="empty">
-      No turbines selected yet. Click a turbine marker on the map to add it.
-      <span v-if="fieldErrors['/turbines']" class="field-error">{{ fieldErrors['/turbines'] }}</span>
-    </p>
+    <div class="panel__body">
+      <p v-if="!turbines.length" class="empty">
+        No turbines selected yet. Click a turbine marker on the map to add it.
+        <span v-if="fieldErrors['/turbines']" class="field-error">{{ fieldErrors['/turbines'] }}</span>
+      </p>
 
-    <TransitionGroup name="list" tag="ul" class="list">
-      <li v-for="(t, i) in turbines" :key="t.id" class="item">
-        <div class="item__head">
-          <span class="item__label">{{ t.name ?? `Turbine ${i + 1}` }}</span>
-          <span class="status" :class="`status--${t.status}`">{{ t.status === 'operating' ? 'Operating' : 'Approved' }}</span>
-          <button type="button" class="item__del" :aria-label="`Remove ${t.name ?? `Turbine ${i + 1}`}`" @click="emit('remove', t.id)">
-            <AppIcon name="trash" :size="16" />
-          </button>
-        </div>
-        <dl class="item__facts">
-          <div><dt>Hub height</dt><dd>{{ t.hub_height_m }} m</dd></div>
-          <div><dt>Rotor diameter</dt><dd>{{ t.rotor_diameter_m }} m</dd></div>
-          <div><dt>Total height</dt><dd>{{ t.hub_height_m + t.rotor_diameter_m / 2 }} m</dd></div>
-        </dl>
-        <p class="item__meta">
-          <span v-if="t.turbine_type">{{ t.turbine_type }} · </span>
-          <span v-if="away(t)">{{ away(t) }} · </span>
-          <span>Source: NRW register</span>
-        </p>
-        <p v-for="msg in errorsFor(i)" :key="msg" class="field-error">{{ msg }}</p>
-      </li>
-    </TransitionGroup>
+      <TransitionGroup v-else name="list" tag="ul" class="list">
+        <li v-for="(t, i) in turbines" :key="t.id" class="item">
+          <div class="item__head">
+            <span class="item__label">{{ t.name ?? `Turbine ${i + 1}` }}</span>
+            <span class="status" :class="`status--${t.status}`">{{ t.status === 'operating' ? 'Operating' : 'Approved' }}</span>
+            <button type="button" class="item__del" :aria-label="`Remove ${t.name ?? `Turbine ${i + 1}`}`" @click="emit('remove', t.id)">
+              <AppIcon name="trash" :size="16" />
+            </button>
+          </div>
+          <dl class="item__facts">
+            <div><dt>Hub height</dt><dd>{{ t.hub_height_m }} m</dd></div>
+            <div><dt>Rotor diameter</dt><dd>{{ t.rotor_diameter_m }} m</dd></div>
+            <div><dt>Total height</dt><dd>{{ t.hub_height_m + t.rotor_diameter_m / 2 }} m</dd></div>
+          </dl>
+          <p class="item__meta">
+            <span v-if="t.turbine_type">{{ t.turbine_type }} · </span>
+            <span v-if="away(t)">{{ away(t) }} · </span>
+            <span>Source: NRW register</span>
+          </p>
+          <p v-for="msg in errorsFor(i)" :key="msg" class="field-error">{{ msg }}</p>
+        </li>
+      </TransitionGroup>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .panel {
   padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.panel h2 {
-  font-size: 18px;
+.panel__heading {
+  margin: 0;
+  font-size: 16px;
   font-weight: 600;
-  margin-bottom: 14px;
+}
+.panel__body {
+  display: flex;
+  flex-direction: column;
 }
 .empty {
   font-size: 14px;
