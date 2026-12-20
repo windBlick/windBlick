@@ -1,0 +1,131 @@
+{
+  "api_version": "0.1",
+  "turbines": [
+    {
+      "id": "SEE903000555665",
+      "name": "WEA 8 S-4100-0254-08",
+      "position": {
+        "easting_m": 372819.995,
+        "northing_m": 5747766.973
+      },
+      "hub_height_m": 165,
+      "rotor_diameter_m": 142,
+      "turbine_type": "SWT DD-142",
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "SEE903000555665",
+        "unit_id": "SEE903000555665",
+        "data_as_of": "2026-11-05",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE930474514485",
+      "name": "WEA 12 S-4100-0258-12",
+      "position": {
+        "easting_m": 373640.987,
+        "northing_m": 5747623.03
+      },
+      "hub_height_m": 165,
+      "rotor_diameter_m": 142,
+      "turbine_type": "SWT DD-142",
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "SEE930474514485",
+        "unit_id": "SEE930474514485",
+        "data_as_of": "2026-11-05",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE931743939244",
+      "name": "WEA 10 S-4100-0256-10",
+      "position": {
+        "easting_m": 372820.981,
+        "northing_m": 5747335.968
+      },
+      "hub_height_m": 165,
+      "rotor_diameter_m": 142,
+      "turbine_type": "SWT DD-142",
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "SEE931743939244",
+        "unit_id": "SEE931743939244",
+        "data_as_of": "2026-11-05",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE941982919198",
+      "name": "WEA 9 S-4100-0255-09",
+      "position": {
+        "easting_m": 373353.974,
+        "northing_m": 5747889.994
+      },
+      "hub_height_m": 165,
+      "rotor_diameter_m": 142,
+      "turbine_type": "SWT DD-142",
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "SEE941982919198",
+        "unit_id": "SEE941982919198",
+        "data_as_of": "2026-11-05",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE972216360981",
+      "name": "WEA 11 S-4100-0257-11",
+      "position": {
+        "easting_m": 373210.992,
+        "northing_m": 5747171.972
+      },
+      "hub_height_m": 165,
+      "rotor_diameter_m": 142,
+      "turbine_type": "SWT DD-142",
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "SEE972216360981",
+        "unit_id": "SEE972216360981",
+        "data_as_of": "2026-11-05",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    },
+    {
+      "id": "SEE990579331820",
+      "name": "WEA 13 S-4100-0259-13",
+      "position": {
+        "easting_m": 373826.028,
+        "northing_m": 5747319.035
+      },
+      "hub_height_m": 165,
+      "rotor_diameter_m": 142,
+      "turbine_type": "SWT DD-142",
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "SEE990579331820",
+        "unit_id": "SEE990579331820",
+        "data_as_of": "2026-11-05",
+        "retrieved_at": "2026-12-01T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "api_version": "0.1",
+  "turbines": [
+    {
+      "id": "turbine-1",
+      "name": "Illustrative approved turbine",
+      "position": {
+        "easting_m": 397964.41,
+        "northing_m": 5774319.995
+      },
+      "hub_height_m": 162,
+      "rotor_diameter_m": 175,
+      "turbine_type": "Illustrative model",
+      "status": "approved",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergiegehnemigt",
+        "feature_id": "example-not-a-real-feature-1",
+        "retrieved_at": "2026-11-09T09:00:00Z",
+        "raw_status": "Windenergie - genehmigt"
+      }
+    },
+    {
+      "id": "turbine-2",
+      "position": {
+        "easting_m": 398105.923,
+        "northing_m": 5774539.617
+      },
+      "hub_height_m": 140,
+      "rotor_diameter_m": 150,
+      "status": "operating",
+      "source": {
+        "dataset": "nrw_renewable_energies_wfs",
+        "feature_type": "erneuerbare_energien_wfs:Windenergieinbetrieb",
+        "feature_id": "example-not-a-real-feature-2",
+        "retrieved_at": "2026-11-09T09:00:00Z",
+        "raw_status": "Windenergie - inbetrieb"
+      }
+    }
+  ],
+  "reference_points": []
+}
