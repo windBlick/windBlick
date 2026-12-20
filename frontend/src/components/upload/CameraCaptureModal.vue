@@ -199,6 +199,52 @@ function stopCamera() {
   cameraReady.value = false
 }
 
+interface ImageCaptureLike {
+  takePhoto(): Promise<Blob>
+}
+type ImageCaptureCtor = new (track: MediaStreamTrack) => ImageCaptureLike
+
+async function captureCanvasBlob(video: HTMLVideoElement): Promise<Blob> {
+  const w = video.videoWidth || 1280
+  const h = video.videoHeight || 720
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas unavailable')
+  ctx.drawImage(video, 0, 0, w, h)
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94))
+  if (!blob) throw new Error('Could not encode photo')
+  return blob
+}
+
+/**
+ * Prefer the W3C ImageCapture API for full-resolution still capture (and a
+ * chance of camera EXIF metadata), falling back to a video canvas snapshot on
+ * browsers or devices where ImageCapture is unavailable or fails.
+ */
+async function capturePhotoBlob(video: HTMLVideoElement): Promise<Blob> {
+  const ImageCaptureImpl = (window as unknown as { ImageCapture?: ImageCaptureCtor }).ImageCapture
+  const track = stream?.getVideoTracks()[0]
+  if (ImageCaptureImpl && track && track.readyState === 'live') {
+    try {
+      const blob = await new ImageCaptureImpl(track).takePhoto()
+      if (blob.size > 0 && (!blob.type || blob.type.startsWith('image/'))) {
+        return blob
+      }
+    } catch {
+      // Fall back to canvas capture below.
+    }
+  }
+  return captureCanvasBlob(video)
+}
+
+function extensionForMime(mime: string): string {
+  if (mime === 'image/png') return 'png'
+  if (mime === 'image/webp') return 'webp'
+  return 'jpg'
+}
+
 async function takePhoto() {
   const video = videoEl.value
   if (!video || !cameraReady.value || capturing.value) return
@@ -206,20 +252,11 @@ async function takePhoto() {
   try {
     // Freeze the exact real-time sensor snapshot at shutter press
     const snapshot: CapturedSensorData = { ...liveSensors.value }
-    const w = video.videoWidth || 1280
-    const h = video.videoHeight || 720
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas unavailable')
-    ctx.drawImage(video, 0, 0, w, h)
-
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94))
-    if (!blob) throw new Error('Could not encode photo')
+    const blob = await capturePhotoBlob(video)
+    const mime = blob.type || 'image/jpeg'
 
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const file = new File([blob], `windblick-${stamp}.jpg`, { type: 'image/jpeg' })
+    const file = new File([blob], `windblick-${stamp}.${extensionForMime(mime)}`, { type: mime })
     const previewUrl = URL.createObjectURL(blob)
 
     if (captured.value) URL.revokeObjectURL(captured.value.previewUrl)

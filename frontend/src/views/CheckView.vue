@@ -97,7 +97,9 @@ async function generate() {
           :exif="session.exif"
           :field-errors="session.fieldErrors"
           :photo-size="session.photo"
+          :fov-is-estimated="session.fovIsEstimated"
           @update="session.setOverride"
+          @apply-lens-preset="session.applyLensPreset"
           @load-sample="loadSample"
         />
         <TurbineList

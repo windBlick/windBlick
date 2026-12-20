@@ -62,3 +62,22 @@ export function approxHorizontalFov(f35: number, size: { width: number; height: 
   const horizontalMm = (43.27 * size.width) / Math.hypot(size.width, size.height)
   return (2 * Math.atan(horizontalMm / (2 * f35)) * 180) / Math.PI
 }
+
+export interface LensPreset {
+  id: 'wide' | 'main' | 'tele'
+  label: string
+  /** Typical 35 mm-equivalent focal length in millimetres. */
+  focalLength35mm: number
+}
+
+/**
+ * Typical smartphone lens 35 mm-equivalent focal lengths used as a transparent
+ * fallback when the browser or photo does not expose EXIF focal length.
+ */
+export const SMARTPHONE_LENS_PRESETS: readonly LensPreset[] = [
+  { id: 'wide', label: '0.5× Wide', focalLength35mm: 14 },
+  { id: 'main', label: '1× Main', focalLength35mm: 26 },
+  { id: 'tele', label: '2× Zoom', focalLength35mm: 52 },
+]
+
+export const DEFAULT_SMARTPHONE_FOCAL_LENGTH_35MM = 26
