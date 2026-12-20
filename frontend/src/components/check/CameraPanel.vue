@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import PhotoTipsModal from '../tips/PhotoTipsModal.vue'
 import type { CameraField, CameraOverrideForm, ExifHints } from '../../types'
-import { approxHorizontalFov } from '../../lib/exif'
+import { SMARTPHONE_LENS_PRESETS, approxHorizontalFov } from '../../lib/exif'
 import { CAMERA_FIELD_PATHS } from '../../stores/session'
 
 /**
@@ -16,9 +16,15 @@ const props = defineProps<{
   fieldErrors: Record<string, string>
   /** Displayed (upright) photo size, to turn the 35 mm-equivalent focal length into a horizontal FOV. */
   photoSize: { width: number; height: number } | null
+  /** True when horizontalFovDeg is currently an estimated smartphone lens value (no EXIF focal length). */
+  fovIsEstimated?: boolean
 }>()
 
-const emit = defineEmits<{ update: [field: CameraField, value: number | null]; loadSample: [] }>()
+const emit = defineEmits<{
+  update: [field: CameraField, value: number | null]
+  applyLensPreset: [focalLength35mm: number]
+  loadSample: []
+}>()
 const showTips = ref(false)
 
 interface FieldDef {
@@ -91,8 +97,22 @@ const notes = computed(() => {
   if (e?.focalLength35mm && props.photoSize) {
     const fov = Math.round(approxHorizontalFov(e.focalLength35mm, props.photoSize))
     list.push(`35 mm-equivalent focal length ${e.focalLength35mm} mm → horizontal field of view ≈ ${fov}° for this photo (if not cropped).`)
+  } else if (props.fovIsEstimated) {
+    list.push(
+      'Field of view is estimated for a typical smartphone lens because the browser camera does not expose focal length. Choose 0.5×, 1×, or 2× above or enter a custom value if needed.',
+    )
+  } else if (props.photoSize && props.overrides.horizontalFovDeg === null) {
+    list.push('No focal length was found in the photo. Select a lens preset above or enter the horizontal field of view.')
   }
   return list
+})
+
+const lensPresets = computed(() => {
+  if (!props.photoSize || props.exif?.focalLength35mm) return []
+  return SMARTPHONE_LENS_PRESETS.map((preset) => ({
+    ...preset,
+    fovDeg: Math.round(approxHorizontalFov(preset.focalLength35mm, props.photoSize!)),
+  }))
 })
 
 const detected = computed(() => {
@@ -126,9 +146,19 @@ function onInput(key: CameraField, e: Event) {
     <p class="panel__intro">Empty fields are taken from the photo where possible. Values you enter replace the photo’s values. <button type="button" class="link" aria-haspopup="dialog" @click="showTips = true">Which values should I use?</button></p>
 
     <div class="grid">
-      <label v-for="f in fields" :key="f.key" class="field" :title="f.help">
-        <span class="field-label">{{ f.label }} <span class="unit">({{ f.unit }})</span></span>
+      <div
+        v-for="f in fields"
+        :key="f.key"
+        class="field"
+        :class="{ 'field--full': f.key === 'horizontalFovDeg' }"
+        :title="f.help"
+      >
+        <label :for="`cam-${f.key}`" class="field-label">
+          {{ f.label }} <span class="unit">({{ f.unit }})</span>
+          <span v-if="f.key === 'horizontalFovDeg' && fovIsEstimated" class="est-tag">estimated</span>
+        </label>
         <input
+          :id="`cam-${f.key}`"
           class="input"
           type="number"
           inputmode="decimal"
@@ -141,10 +171,24 @@ function onInput(key: CameraField, e: Event) {
           :aria-describedby="errorFor(f.key) ? `err-${f.key}` : undefined"
           @change="onInput(f.key, $event)"
         />
+        <div v-if="f.key === 'horizontalFovDeg' && lensPresets.length" class="lens-presets" role="group" aria-label="Typical phone lens presets">
+          <span class="lens-presets__label">Phone lens:</span>
+          <button
+            v-for="p in lensPresets"
+            :key="p.id"
+            type="button"
+            class="lens-chip"
+            :class="{ 'lens-chip--active': overrides.horizontalFovDeg === p.fovDeg }"
+            :aria-pressed="overrides.horizontalFovDeg === p.fovDeg"
+            @click="emit('applyLensPreset', p.focalLength35mm)"
+          >
+            {{ p.label }} <span class="lens-chip__deg">≈ {{ p.fovDeg }}°</span>
+          </button>
+        </div>
         <span v-if="errorFor(f.key)" :id="`err-${f.key}`" class="field-error">
           {{ errorFor(f.key) }}
         </span>
-      </label>
+      </div>
     </div>
 
     <ul v-if="notes.length" class="notes">
@@ -192,6 +236,56 @@ function onInput(key: CameraField, e: Event) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px 16px;
+}
+.field--full {
+  grid-column: 1 / -1;
+}
+.est-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+}
+.lens-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.lens-presets__label {
+  font-size: 11px;
+  color: var(--ink-500);
+}
+.lens-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-700);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.lens-chip:hover {
+  border-color: var(--green-700, #2f7d57);
+  color: var(--green-900);
+}
+.lens-chip--active {
+  background: var(--green-100, #e6f4ec);
+  border-color: var(--green-700, #2f7d57);
+  color: var(--green-900);
+  font-weight: 600;
+}
+.lens-chip__deg {
+  opacity: 0.75;
 }
 .unit {
   color: var(--ink-400);
