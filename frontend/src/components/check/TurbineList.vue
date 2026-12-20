@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import type { Turbine } from '../../types'
 import { distance, epsg25832ToWgs84 } from '../../lib/geo'
@@ -24,50 +25,108 @@ const errorsFor = (i: number) =>
   Object.entries(props.fieldErrors)
     .filter(([path]) => path.startsWith(`/turbines/${i}/`) || path === `/turbines/${i}`)
     .map(([, msg]) => msg)
+
+const isOpen = ref(false)
+const hasErrors = computed(
+  () => !!props.fieldErrors['/turbines'] || props.turbines.some((_, i) => errorsFor(i).length > 0),
+)
+watch(hasErrors, (has) => {
+  if (has) isOpen.value = true
+})
 </script>
 
 <template>
   <section class="card panel">
-    <h2>Wind Turbines ({{ turbines.length }})</h2>
+    <h2 class="panel__heading">
+      <button
+        type="button"
+        class="panel__toggle"
+        :aria-expanded="isOpen"
+        aria-controls="turbine-list-body"
+        @click="isOpen = !isOpen"
+      >
+        <span>Wind Turbines ({{ turbines.length }})</span>
+        <AppIcon
+          name="chevron-down"
+          :size="18"
+          class="panel__chevron"
+          :class="{ 'panel__chevron--open': isOpen }"
+        />
+      </button>
+    </h2>
 
-    <p v-if="!turbines.length" class="empty">
-      No turbines selected yet. Click a turbine marker on the map to add it.
-      <span v-if="fieldErrors['/turbines']" class="field-error">{{ fieldErrors['/turbines'] }}</span>
-    </p>
+    <div v-if="isOpen" id="turbine-list-body" class="panel__body">
+      <p v-if="!turbines.length" class="empty">
+        No turbines selected yet. Click a turbine marker on the map to add it.
+        <span v-if="fieldErrors['/turbines']" class="field-error">{{ fieldErrors['/turbines'] }}</span>
+      </p>
 
-    <TransitionGroup name="list" tag="ul" class="list">
-      <li v-for="(t, i) in turbines" :key="t.id" class="item">
-        <div class="item__head">
-          <span class="item__label">{{ t.name ?? `Turbine ${i + 1}` }}</span>
-          <span class="status" :class="`status--${t.status}`">{{ t.status === 'operating' ? 'Operating' : 'Approved' }}</span>
-          <button type="button" class="item__del" :aria-label="`Remove ${t.name ?? `Turbine ${i + 1}`}`" @click="emit('remove', t.id)">
-            <AppIcon name="trash" :size="16" />
-          </button>
-        </div>
-        <dl class="item__facts">
-          <div><dt>Hub height</dt><dd>{{ t.hub_height_m }} m</dd></div>
-          <div><dt>Rotor diameter</dt><dd>{{ t.rotor_diameter_m }} m</dd></div>
-          <div><dt>Total height</dt><dd>{{ t.hub_height_m + t.rotor_diameter_m / 2 }} m</dd></div>
-        </dl>
-        <p class="item__meta">
-          <span v-if="t.turbine_type">{{ t.turbine_type }} · </span>
-          <span v-if="away(t)">{{ away(t) }} · </span>
-          <span>Source: NRW register</span>
-        </p>
-        <p v-for="msg in errorsFor(i)" :key="msg" class="field-error">{{ msg }}</p>
-      </li>
-    </TransitionGroup>
+      <TransitionGroup v-else name="list" tag="ul" class="list">
+        <li v-for="(t, i) in turbines" :key="t.id" class="item">
+          <div class="item__head">
+            <span class="item__label">{{ t.name ?? `Turbine ${i + 1}` }}</span>
+            <span class="status" :class="`status--${t.status}`">{{ t.status === 'operating' ? 'Operating' : 'Approved' }}</span>
+            <button type="button" class="item__del" :aria-label="`Remove ${t.name ?? `Turbine ${i + 1}`}`" @click="emit('remove', t.id)">
+              <AppIcon name="trash" :size="16" />
+            </button>
+          </div>
+          <dl class="item__facts">
+            <div><dt>Hub height</dt><dd>{{ t.hub_height_m }} m</dd></div>
+            <div><dt>Rotor diameter</dt><dd>{{ t.rotor_diameter_m }} m</dd></div>
+            <div><dt>Total height</dt><dd>{{ t.hub_height_m + t.rotor_diameter_m / 2 }} m</dd></div>
+          </dl>
+          <p class="item__meta">
+            <span v-if="t.turbine_type">{{ t.turbine_type }} · </span>
+            <span v-if="away(t)">{{ away(t) }} · </span>
+            <span>Source: NRW register</span>
+          </p>
+          <p v-for="msg in errorsFor(i)" :key="msg" class="field-error">{{ msg }}</p>
+        </li>
+      </TransitionGroup>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .panel {
-  padding: 20px;
+  overflow: hidden;
 }
-.panel h2 {
+.panel__heading {
+  margin: 0;
   font-size: 18px;
   font-weight: 600;
-  margin-bottom: 14px;
+}
+.panel__toggle {
+  width: 100%;
+  padding: 18px 20px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.panel__toggle:hover {
+  background: var(--surface-muted);
+}
+.panel__toggle:focus-visible {
+  outline: 3px solid var(--green-300);
+  outline-offset: -3px;
+  border-radius: var(--radius-lg);
+}
+.panel__chevron {
+  flex: none;
+  color: var(--ink-500);
+  transition: transform 0.2s ease;
+}
+.panel__chevron--open {
+  transform: rotate(180deg);
+}
+.panel__body {
+  padding: 0 20px 20px;
 }
 .empty {
   font-size: 14px;
