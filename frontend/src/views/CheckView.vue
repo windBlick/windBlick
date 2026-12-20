@@ -266,7 +266,10 @@ async function generate() {
 }
 .actions {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 20px;
 }
 @media (max-width: 960px) {

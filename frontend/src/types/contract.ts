@@ -200,6 +200,13 @@ export interface VisualizationResponse {
   api_version: typeof API_VERSION
   request_id: string
   visualization?: VisualizationMode
+  lighting?: {
+    mode: 'sun_and_sky' | 'diffuse_sky'
+    source: 'request' | 'exif' | 'unspecified'
+    sun_azimuth_deg: number | null
+    sun_elevation_deg: number | null
+  }
+  blender_render_ms?: number
   image: { mime_type: 'image/png' | 'image/gif'; encoding: 'base64'; data: string; width_px: number; height_px: number }
   animation?: {
     fps: number
