@@ -2,35 +2,39 @@ import type { CameraOverrideForm, Turbine } from '../types'
 import { wfsFixture } from '../api/mocks/wfsFixture'
 
 /**
- * Demo scenario: a bundled illustration (no EXIF) with fixture camera values
- * and two fixture turbines. The illustration is converted to PNG because the
- * API accepts only JPEG/PNG uploads.
+ * Demo scenario: a real iPhone photo (IMG_2418 from example_images/…/multi_turbine_merfeld
+ * on dev) with its EXIF intact, so position, heading and field of view come from the photo
+ * and the backend derives pitch and roll from the iPhone's gravity vector. The six
+ * turbines of its turbines.json are preselected.
  */
 export const SAMPLE_CAMERA: CameraOverrideForm = {
-  latitude: 51.0603,
-  longitude: 6.2187,
-  elevationM: 91.6,
-  headingDeg: 142,
-  pitchDeg: 2,
-  rollDeg: 0,
-  horizontalFovDeg: 65,
+  latitude: null,
+  longitude: null,
+  elevationM: null,
+  headingDeg: null,
+  pitchDeg: null,
+  rollDeg: null,
+  horizontalFovDeg: null,
 }
 
-export const SAMPLE_TURBINE_IDS = ['turbine-fixture-op-101', 'turbine-fixture-ap-104']
+/** Map centre when a photo has no location. */
+export const DEMO_AREA_CENTER = { lat: 51.0603, lon: 6.2187 }
+
+export const SAMPLE_TURBINE_IDS = [
+  'turbine-SEE903000555665',
+  'turbine-SEE930474514485',
+  'turbine-SEE931743939244',
+  'turbine-SEE941982919198',
+  'turbine-SEE972216360981',
+  'turbine-SEE990579331820',
+]
 
 export function sampleTurbines(): Turbine[] {
   return wfsFixture.filter((t) => SAMPLE_TURBINE_IDS.includes(t.id))
 }
 
 export async function loadSamplePhoto(): Promise<File> {
-  const img = new Image()
-  img.src = '/sample/landscape.svg'
-  await img.decode()
-  const canvas = document.createElement('canvas')
-  canvas.width = img.naturalWidth
-  canvas.height = img.naturalHeight
-  canvas.getContext('2d')!.drawImage(img, 0, 0)
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
-  if (!blob) throw new Error('Could not create the sample photo')
-  return new File([blob], 'sample-landscape.png', { type: 'image/png' })
+  const res = await fetch('/sample/IMG_2418.JPEG')
+  if (!res.ok) throw new Error('Could not load the sample photo')
+  return new File([await res.blob()], 'IMG_2418.JPEG', { type: 'image/jpeg' })
 }

@@ -251,4 +251,15 @@ function download() {
 .actions__download {
   margin-left: auto;
 }
+@media (max-width: 600px) {
+  .actions {
+    flex-direction: column;
+  }
+  .actions .btn {
+    width: 100%;
+  }
+  .actions__download {
+    margin-left: 0;
+  }
+}
 </style>
