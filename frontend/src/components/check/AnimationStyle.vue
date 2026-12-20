@@ -87,29 +87,32 @@ function onOcclusionChange(e: Event) {
 
 <style scoped>
 .panel {
+  height: 100%;
   padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .panel h2 {
   font-size: 18px;
   font-weight: 600;
 }
 .options {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 .option {
+  flex: 1;
   width: 100%;
-  padding: 10px;
+  padding: 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
@@ -132,8 +135,9 @@ function onOcclusionChange(e: Event) {
   border-color: var(--green-600);
 }
 .option__thumb {
-  width: 84px;
-  height: 54px;
+  width: clamp(128px, 34%, 190px);
+  aspect-ratio: 16 / 10;
+  height: auto;
   flex: none;
   object-fit: cover;
   border-radius: var(--radius-sm);
@@ -145,16 +149,16 @@ function onOcclusionChange(e: Event) {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .option__label {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ink-900);
 }
 .option__desc {
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--ink-500);
 }
 .option__check {

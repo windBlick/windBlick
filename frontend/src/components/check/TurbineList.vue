@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import type { Turbine } from '../../types'
 import { distance, epsg25832ToWgs84 } from '../../lib/geo'
@@ -25,37 +24,13 @@ const errorsFor = (i: number) =>
   Object.entries(props.fieldErrors)
     .filter(([path]) => path.startsWith(`/turbines/${i}/`) || path === `/turbines/${i}`)
     .map(([, msg]) => msg)
-
-const isOpen = ref(false)
-const hasErrors = computed(
-  () => !!props.fieldErrors['/turbines'] || props.turbines.some((_, i) => errorsFor(i).length > 0),
-)
-watch(hasErrors, (has) => {
-  if (has) isOpen.value = true
-})
 </script>
 
 <template>
   <section class="card panel">
-    <h2 class="panel__heading">
-      <button
-        type="button"
-        class="panel__toggle"
-        :aria-expanded="isOpen"
-        aria-controls="turbine-list-body"
-        @click="isOpen = !isOpen"
-      >
-        <span>Wind Turbines ({{ turbines.length }})</span>
-        <AppIcon
-          name="chevron-down"
-          :size="18"
-          class="panel__chevron"
-          :class="{ 'panel__chevron--open': isOpen }"
-        />
-      </button>
-    </h2>
+    <h3 class="panel__heading">Wind Turbines ({{ turbines.length }})</h3>
 
-    <div v-if="isOpen" id="turbine-list-body" class="panel__body">
+    <div class="panel__body">
       <p v-if="!turbines.length" class="empty">
         No turbines selected yet. Click a turbine marker on the map to add it.
         <span v-if="fieldErrors['/turbines']" class="field-error">{{ fieldErrors['/turbines'] }}</span>
@@ -89,44 +64,19 @@ watch(hasErrors, (has) => {
 
 <style scoped>
 .panel {
-  overflow: hidden;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .panel__heading {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
 }
-.panel__toggle {
-  width: 100%;
-  padding: 18px 20px;
-  border: 0;
-  background: transparent;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-.panel__toggle:hover {
-  background: var(--surface-muted);
-}
-.panel__toggle:focus-visible {
-  outline: 3px solid var(--green-300);
-  outline-offset: -3px;
-  border-radius: var(--radius-lg);
-}
-.panel__chevron {
-  flex: none;
-  color: var(--ink-500);
-  transition: transform 0.2s ease;
-}
-.panel__chevron--open {
-  transform: rotate(180deg);
-}
 .panel__body {
-  padding: 0 20px 20px;
+  display: flex;
+  flex-direction: column;
 }
 .empty {
   font-size: 14px;

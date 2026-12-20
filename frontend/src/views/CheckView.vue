@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import TurbineMap from '../components/check/TurbineMap.vue'
@@ -12,6 +12,16 @@ import { SAMPLE_CAMERA } from '../lib/sample'
 const session = useSessionStore()
 const router = useRouter()
 const map = ref<InstanceType<typeof TurbineMap> | null>(null)
+const showAdvanced = ref(false)
+
+const hasFieldErrors = computed(() => Object.keys(session.fieldErrors).length > 0)
+watch(
+  hasFieldErrors,
+  (has) => {
+    if (has) showAdvanced.value = true
+  },
+  { immediate: true },
+)
 
 // While the turbine layer is demo data, centre on it when the photo has no location.
 const fallbackCenter = { lat: SAMPLE_CAMERA.latitude!, lon: SAMPLE_CAMERA.longitude! }
@@ -98,13 +108,34 @@ async function generate() {
           "
         />
       </div>
-      <div class="side">
-        <AnimationStyle
-          :model-value="session.animationStyle"
-          :occlusion-enabled="session.occlusionEnabled"
-          @update:model-value="session.setAnimationStyle"
-          @update:occlusion-enabled="session.setOcclusionEnabled"
-        />
+      <AnimationStyle
+        :model-value="session.animationStyle"
+        :occlusion-enabled="session.occlusionEnabled"
+        @update:model-value="session.setAnimationStyle"
+        @update:occlusion-enabled="session.setOcclusionEnabled"
+      />
+    </div>
+
+    <section class="card advanced">
+      <h2 class="advanced__heading">
+        <button
+          type="button"
+          class="advanced__toggle"
+          :aria-expanded="showAdvanced"
+          aria-controls="advanced-settings-body"
+          @click="showAdvanced = !showAdvanced"
+        >
+          <span>Advanced Settings</span>
+          <AppIcon
+            name="chevron-down"
+            :size="18"
+            class="advanced__chevron"
+            :class="{ 'advanced__chevron--open': showAdvanced }"
+          />
+        </button>
+      </h2>
+
+      <div v-if="showAdvanced" id="advanced-settings-body" class="advanced__body">
         <CameraPanel
           :overrides="session.overrides"
           :exif="session.exif"
@@ -122,7 +153,7 @@ async function generate() {
           @remove="session.removeTurbine"
         />
       </div>
-    </div>
+    </section>
 
     <div v-if="session.problem" class="banner" role="alert">
       <AppIcon name="warning" :size="18" />
@@ -157,19 +188,59 @@ async function generate() {
 <style scoped>
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   margin-top: 28px;
-  align-items: start;
+  align-items: stretch;
 }
 .map-card {
   padding: 14px;
   height: clamp(520px, calc(100vh - 120px), 780px);
 }
-.side {
+.advanced {
+  margin-top: 20px;
+  overflow: hidden;
+}
+.advanced__heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.advanced__toggle {
+  width: 100%;
+  padding: 18px 20px;
+  border: 0;
+  background: transparent;
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.advanced__toggle:hover {
+  background: var(--surface-muted);
+}
+.advanced__toggle:focus-visible {
+  outline: 3px solid var(--green-300);
+  outline-offset: -3px;
+  border-radius: var(--radius-lg);
+}
+.advanced__chevron {
+  flex: none;
+  color: var(--ink-500);
+  transition: transform 0.2s ease;
+}
+.advanced__chevron--open {
+  transform: rotate(180deg);
+}
+.advanced__body {
+  padding: 0 20px 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
 }
 .banner {
   display: flex;
@@ -204,6 +275,9 @@ async function generate() {
   }
   .map-card {
     height: 520px;
+  }
+  .advanced__body {
+    grid-template-columns: 1fr;
   }
 }
 </style>

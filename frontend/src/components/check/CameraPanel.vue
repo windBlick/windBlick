@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import PhotoTipsModal from '../tips/PhotoTipsModal.vue'
 import type { CameraField, CameraOverrideForm, ExifHints } from '../../types'
@@ -26,7 +26,6 @@ const emit = defineEmits<{
   loadSample: []
 }>()
 const showTips = ref(false)
-const isOpen = ref(false)
 
 interface FieldDef {
   key: CameraField
@@ -127,34 +126,13 @@ function onInput(key: CameraField, e: Event) {
   const v = Number(raw)
   if (Number.isFinite(v)) emit('update', key, v)
 }
-
-const hasErrors = computed(() => fields.some((f) => !!errorFor(f.key)))
-watch(hasErrors, (has) => {
-  if (has) isOpen.value = true
-})
 </script>
 
 <template>
   <section class="card panel">
-    <h2 class="panel__heading">
-      <button
-        type="button"
-        class="panel__toggle"
-        :aria-expanded="isOpen"
-        aria-controls="camera-panel-body"
-        @click="isOpen = !isOpen"
-      >
-        <span>Camera &amp; Perspective</span>
-        <AppIcon
-          name="chevron-down"
-          :size="18"
-          class="panel__chevron"
-          :class="{ 'panel__chevron--open': isOpen }"
-        />
-      </button>
-    </h2>
+    <h3 class="panel__heading">Camera &amp; Perspective</h3>
 
-    <div v-if="isOpen" id="camera-panel-body" class="panel__body">
+    <div class="panel__body">
       <div class="panel__status">
         <span v-if="detected.gps && detected.compass" class="badge badge-success">
           GPS &amp; Compass detected <AppIcon name="check" :size="12" />
@@ -224,44 +202,17 @@ watch(hasErrors, (has) => {
 
 <style scoped>
 .panel {
-  overflow: hidden;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .panel__heading {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
 }
-.panel__toggle {
-  width: 100%;
-  padding: 18px 20px;
-  border: 0;
-  background: transparent;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-.panel__toggle:hover {
-  background: var(--surface-muted);
-}
-.panel__toggle:focus-visible {
-  outline: 3px solid var(--green-300);
-  outline-offset: -3px;
-  border-radius: var(--radius-lg);
-}
-.panel__chevron {
-  flex: none;
-  color: var(--ink-500);
-  transition: transform 0.2s ease;
-}
-.panel__chevron--open {
-  transform: rotate(180deg);
-}
 .panel__body {
-  padding: 0 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
