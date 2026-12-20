@@ -21,7 +21,7 @@ export async function createVisualization(
   return postForm<VisualizationResponse>(VISUALIZATIONS_PATH, form)
 }
 
-/** Data URL for displaying the rendered PNG from a response. */
+/** Data URL for displaying the rendered image from a response. */
 export function resultImageUrl(res: VisualizationResponse): string {
   return `data:${res.image.mime_type || 'image/png'};base64,${res.image.data}`
 }

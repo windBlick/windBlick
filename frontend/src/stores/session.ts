@@ -202,12 +202,13 @@ export const useSessionStore = defineStore('session', () => {
     invalidate()
   }
 
-  async function generate(): Promise<boolean> {
+  async function generate(animateRotor = false): Promise<boolean> {
     if (!photo.value || !turbines.value.length) return false
     loading.value = true
     problem.value = null
     try {
       const params = buildParameters(overrides.value, turbines.value, overrideSource.value)
+      if (animateRotor) params.animation = true
       result.value = await createVisualization(photo.value.file, params)
       return true
     } catch (e) {

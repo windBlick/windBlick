@@ -117,7 +117,7 @@ class DsmLookup:
     """Share DOM1 tiles and resource limits across one visualization request."""
 
     def __init__(self) -> None:
-        self._start = monotonic()
+        self._start: float | None = None
         self._requested_cells = 0
         self._tiles: dict[SurfaceTile, SurfaceGrid | SkipReason] = {}
         self._tile_resources = ExitStack()
@@ -130,10 +130,12 @@ class DsmLookup:
     @property
     def elapsed_s(self) -> float:
         """Return elapsed seconds since this request's DOM1 work started."""
-        return monotonic() - self._start
+        return monotonic() - self._start if self._start is not None else 0.0
 
     def check_deadline(self) -> float:
         """Return the remaining seconds, or raise DsmSkipped if exhausted."""
+        if self._start is None:
+            self._start = monotonic()
         remaining_s = _TIME_BUDGET_S - self.elapsed_s
         if remaining_s <= 0:
             raise DsmSkipped("time_limit")

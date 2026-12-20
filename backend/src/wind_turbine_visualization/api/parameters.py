@@ -245,6 +245,8 @@ class VisualizationParameters(_ParametersModel):
     """The transport model for one v0.1 visualization request."""
 
     api_version: Literal["0.1"]
+    visualization: Literal["schematic", "blender"] = "schematic"
+    animation: bool = False
     image: ImageAssertions = Field(default_factory=ImageAssertions)
     camera: CameraOverrides = Field(default_factory=CameraOverrides)
     assume_turbines_in_frame: bool = False
@@ -360,6 +362,11 @@ def parse_parameters(raw: bytes) -> VisualizationParameters:
         raise VisualizationProblem(
             422, code, "Check the visualization parameters.", errors=errors
         ) from exc
+
+    if parameters.animation and parameters.visualization != "schematic":
+        raise invalid_parameter(
+            "/animation", "Rotor animation requires the schematic renderer."
+        )
 
     ids: set[str] = set()
     features: set[tuple[str, str]] = set()
