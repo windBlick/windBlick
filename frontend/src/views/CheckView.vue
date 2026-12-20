@@ -11,6 +11,7 @@ import { SAMPLE_CAMERA } from '../lib/sample'
 const session = useSessionStore()
 const router = useRouter()
 const map = ref<InstanceType<typeof TurbineMap> | null>(null)
+const animateRotor = ref(false)
 
 // While the turbine layer is demo data, centre on it when the photo has no location.
 const fallbackCenter = { lat: SAMPLE_CAMERA.latitude!, lon: SAMPLE_CAMERA.longitude! }
@@ -63,7 +64,7 @@ async function loadSample() {
 }
 
 async function generate() {
-  if (await session.generate()) router.push({ name: 'preview' })
+  if (await session.generate(animateRotor.value)) router.push({ name: 'preview' })
 }
 </script>
 
@@ -125,6 +126,10 @@ async function generate() {
 
     <div class="actions">
       <RouterLink to="/" class="btn btn-secondary btn-lg"><AppIcon name="arrow-left" :size="16" /> Back</RouterLink>
+      <label class="animation-option">
+        <input v-model="animateRotor" type="checkbox" :disabled="session.loading" />
+        Animate rotor blades (GIF)
+      </label>
       <button
         type="button"
         class="btn btn-primary btn-lg"
@@ -180,8 +185,17 @@ async function generate() {
 }
 .actions {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 20px;
+}
+.animation-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 @media (max-width: 960px) {
   .layout {

@@ -3,13 +3,14 @@
 import base64
 import json
 from collections.abc import Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from io import BytesIO
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, ImageDraw, ImageSequence
 from PIL.TiffImagePlugin import IFDRational
 
 from wind_turbine_visualization.api import multipart, visualization
@@ -20,7 +21,9 @@ from wind_turbine_visualization.geo.dgm import (
     DgmNoData,
     DgmUnavailable,
 )
+from wind_turbine_visualization.geo.dsm import DsmLookup, DsmSkipped, SurfaceGrid
 from wind_turbine_visualization.image import normalization
+from wind_turbine_visualization.rendering import blender
 
 URL = "/api/v0/visualizations"
 PNG_TYPE = "image/png"
@@ -33,6 +36,11 @@ Parameters = dict[str, Any]
 def mock_terrain(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep HTTP geometry tests deterministic and offline."""
     monkeypatch.setattr(DgmElevationLookup, "elevation_at", lambda *_: 75.0)
+
+    def surface_unavailable(*_):
+        raise DsmSkipped("unavailable")
+
+    monkeypatch.setattr(DsmLookup, "window", surface_unavailable)
 
 
 @pytest.fixture
@@ -104,6 +112,317 @@ def _parts(
             ),
         ),
     ]
+
+
+def _surface_wall(monkeypatch: pytest.MonkeyPatch, *, distance_m: int, height_m: float):
+    @contextmanager
+    def window(_lookup, bounds):
+        west, south, east, north = bounds
+        with Image.new("F", (east - west, north - south), 74) as raster:
+            row = north - 1 - (5_761_000 + distance_m)
+            ImageDraw.Draw(raster).line((0, row, raster.width - 1, row), fill=height_m)
+            yield SurfaceGrid(raster, west, north, -9999)
+
+    monkeypatch.setattr(DsmLookup, "window", window)
+
+
+@pytest.mark.parametrize("roll_deg", [0, 90])
+def test_dom1_masks_lower_tower_in_image_coordinates(
+    client: TestClient,
+    parameters: Parameters,
+    monkeypatch: pytest.MonkeyPatch,
+    roll_deg: int,
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=85)
+    parameters["camera"]["orientation"]["roll_deg"] = roll_deg
+    parameters["occlusion"] = {"enabled": False}
+    with monkeypatch.context() as disabled:
+        disabled.setattr(
+            DsmLookup, "window", lambda *_, **__: pytest.fail("Unexpected WCS call")
+        )
+        baseline = client.post(URL, files=_parts(parameters))
+    assert baseline.status_code == 200
+    rendered = baseline.json()
+    assert "occlusion" not in rendered
+
+    del parameters["occlusion"]
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["occlusion"]["dataset"] == "nrw_dom1"
+    assert result["occlusion"]["min_distance_m"] == 20
+    assert result["turbines"][0]["outcome"] == "drawn"
+    mask = result["turbines"][0]["occlusion"]
+    assert mask["status"] == "applied"
+    assert 0 < mask["hidden_fraction"] < 1
+    # At 50 m the 10 m obstacle projects to 20 m height on the turbine plane.
+    lower_px, upper_px = ((50, 40), (50, 25)) if roll_deg == 0 else ((40, 50), (25, 50))
+    with (
+        Image.open(BytesIO(base64.b64decode(rendered["image"]["data"]))) as baseline,
+        Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as masked,
+    ):
+        assert baseline.getpixel(lower_px) == (37, 99, 235)
+        assert masked.getpixel(lower_px) == (255, 255, 255)
+        assert masked.getpixel(upper_px) == (37, 99, 235)
+
+
+def test_schematic_gif_rotates_and_reuses_dom1_mask(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=88)
+    window = DsmLookup.window
+    windows = []
+
+    def count_window(lookup, bounds):
+        windows.append(bounds)
+        return window(lookup, bounds)
+
+    monkeypatch.setattr(DsmLookup, "window", count_window)
+    parameters["animation"] = True
+    parameters["camera"]["intrinsics"] = {
+        "fx_px": 300,
+        "fy_px": 300,
+        "cx_px": 150,
+        "cy_px": 150,
+    }
+    image = _raster((301, 301))
+    response = client.post(URL, files=_parts(parameters, image))
+    assert response.status_code == 200
+    result = response.json()
+    assert len(windows) == 1
+    assert result["image"]["mime_type"] == "image/gif"
+    assert result["animation"] == {
+        "fps": 24,
+        "rotor_rpm": 12,
+        "loop_duration_ms": 1670,
+        "source_width_px": 301,
+        "source_height_px": 301,
+    }
+    assert result["turbines"][0]["outcome"] == "drawn"
+    assert 0 < result["turbines"][0]["occlusion"]["hidden_fraction"] < 1
+
+    # The wall's apparent height near the hub is 26 m, just below the hub.
+    # Check that moving blade pixels below it are masked throughout the loop.
+    rotor_frames = set()
+    durations = []
+    with Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as gif:
+        assert gif.format == "GIF"
+        assert gif.info["loop"] == 0
+        assert gif.n_frames == 40
+        for frame in ImageSequence.Iterator(gif):
+            durations.append(frame.info["duration"])
+            with frame.convert("RGB") as rgb, rgb.crop((116, 22, 185, 71)) as rotor:
+                assert rgb.getpixel((150, 65)) == (37, 99, 235)
+                assert rgb.getpixel((150, 110)) == (255, 255, 255)
+                with rgb.crop((116, 75, 185, 151)) as hidden:
+                    assert hidden.getcolors() == [(69 * 76, (255, 255, 255))]
+                rotor_frames.add(rotor.tobytes())
+    assert sum(durations) == 1670
+    assert set(durations) == {40, 50}
+    assert len(rotor_frames) > 30
+
+    parameters["occlusion"] = {"enabled": False}
+    response = client.post(URL, files=_parts(parameters, image))
+    assert response.status_code == 200
+    assert len(windows) == 1
+    with Image.open(BytesIO(base64.b64decode(response.json()["image"]["data"]))) as gif:
+        with gif.convert("RGB") as rgb:
+            assert rgb.getpixel((150, 110)) == (37, 99, 235)
+
+
+def test_schematic_gif_caps_resolution_and_keeps_source_pixel_coordinates(
+    client: TestClient, parameters: Parameters
+) -> None:
+    parameters["animation"] = True
+    parameters["occlusion"] = {"enabled": False}
+    parameters["camera"]["intrinsics"] = {
+        "fx_px": 800,
+        "fy_px": 800,
+        "cx_px": 799.5,
+        "cy_px": 399.5,
+    }
+    response = client.post(URL, files=_parts(parameters, _raster((1600, 800))))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["animation"]["source_width_px"] == 1600
+    assert result["image"]["width_px"] == 1280
+    assert result["image"]["height_px"] == 640
+    assert result["camera_used"]["intrinsics"]["fx_px"] == 800
+    assert result["turbines"][0]["projected_hub_px"] == {
+        "x_px": pytest.approx(799.5, abs=1),
+        "y_px": pytest.approx(159.5, abs=1),
+    }
+    with Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as gif:
+        assert gif.size == (1280, 640)
+        with gif.convert("RGB") as rgb:
+            assert rgb.getpixel((640, 200)) == (37, 99, 235)
+
+
+@pytest.mark.parametrize(
+    ("mode", "animation"), [("blender", True), ("schematic", "true")]
+)
+def test_animation_requires_schematic_mode_and_json_boolean(
+    client: TestClient, parameters: Parameters, mode: str, animation: bool | str
+) -> None:
+    parameters.update(visualization=mode, animation=animation)
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/animation"
+
+
+def test_dom1_near_exclusion_skips_nearby_wall(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=15, height_m=85)
+    parameters["occlusion"] = {"min_distance_m": 0}
+    close = client.post(URL, files=_parts(parameters)).json()
+    assert close["turbines"][0]["outcome"] == "occluded"
+    assert close["turbines"][0]["occlusion"]["hidden_fraction"] == 1
+    assert "NO_TURBINES_DRAWN" not in {warning["code"] for warning in close["warnings"]}
+    del parameters["occlusion"]
+    far = client.post(URL, files=_parts(parameters)).json()
+    assert far["turbines"][0]["outcome"] == "drawn"
+    assert far["turbines"][0]["occlusion"]["hidden_fraction"] == 0
+
+
+def test_blender_mode_uses_the_same_dom1_mask_and_reports_sun(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=85)
+
+    def render_layers(session, job):
+        assert job["size"] == RASTER_SIZE
+        assert job["lighting"]["source"] == "request"
+        assert job["turbines"][0]["hub_m"] == 30
+        assert job["turbines"][0]["radius_m"] == 10
+        with Image.new("RGBA", (7, 36), (214, 218, 223, 255)) as layer:
+            layer.save(session / "0.png")
+        return [{"outcome": "drawn", "bounds": [47, 15, 54, 51]}]
+
+    monkeypatch.setattr(blender, "_render_layers", render_layers)
+    parameters["visualization"] = "blender"
+    parameters["image"] = {"captured_at": "2026-06-21T12:00:00+02:00"}
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["visualization"] == "blender"
+    assert result["lighting"]["mode"] == "sun_and_sky"
+    assert result["lighting"]["sun_elevation_deg"] > 50
+    assert result["turbines"][0]["style"]["category"] == "model"
+    assert 0 < result["turbines"][0]["occlusion"]["hidden_fraction"] < 1
+    with Image.open(BytesIO(base64.b64decode(result["image"]["data"]))) as image:
+        assert image.getpixel((50, 25)) == (214, 218, 223)
+        assert image.getpixel((50, 40)) == (255, 255, 255)
+
+
+def test_blender_timeout_returns_problem(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timeout(*_args, **_kwargs):
+        raise blender.BlenderRenderError("timeout")
+
+    monkeypatch.setattr(blender, "_render_layers", timeout)
+    parameters["visualization"] = "blender"
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 503
+    assert response.json()["code"] == "BLENDER_TIMEOUT"
+
+
+def test_visualization_mode_is_validated(
+    client: TestClient, parameters: Parameters
+) -> None:
+    parameters["visualization"] = "animation"
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/visualization"
+
+
+def test_dom1_ignores_surface_returns_at_the_turbine(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=99, height_m=200)
+    parameters["occlusion"] = {"enabled": True}
+    result = client.post(URL, files=_parts(parameters)).json()
+    assert result["turbines"][0]["outcome"] == "drawn"
+    assert result["turbines"][0]["occlusion"]["hidden_fraction"] == 0
+
+
+def test_dom1_masks_a_turbine_across_a_long_diagonal(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = []
+
+    @contextmanager
+    def open_grid(_lookup, bounds):
+        requests.append(bounds)
+        west, south, east, north = bounds
+        with Image.new("F", (east - west, north - south), 74) as raster:
+            obstacle_north = 5_763_000
+            if south <= obstacle_north < north:
+                row = north - 1 - obstacle_north
+                ImageDraw.Draw(raster).line((0, row, raster.width - 1, row), fill=105)
+            yield SurfaceGrid(raster, west, north, -9999)
+
+    monkeypatch.setattr(DsmLookup, "_open_grid", open_grid)
+    parameters["camera"]["orientation"]["heading_deg"] = 45
+    parameters["camera"]["intrinsics"].update(fx_px=1_400, fy_px=1_400)
+    parameters["turbines"][0].update(
+        position={"easting_m": 504_000, "northing_m": 5_765_000},
+        hub_height_m=100,
+        rotor_diameter_m=100,
+    )
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()["turbines"][0]
+    assert result["outcome"] == "drawn"
+    assert result["occlusion"]["status"] == "applied"
+    assert 0 < result["occlusion"]["hidden_fraction"] < 1
+    assert len(requests) > 1
+    assert (
+        sum((east - west) * (north - south) for west, south, east, north in requests)
+        < 3_000_000
+    )
+
+
+def test_dom1_does_not_query_for_a_turbine_behind_the_camera(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        DsmLookup, "window", lambda *_, **__: pytest.fail("Unexpected WCS call")
+    )
+    parameters["camera"]["orientation"]["heading_deg"] = 180
+    parameters["occlusion"] = {"enabled": True}
+    result = client.post(URL, files=_parts(parameters)).json()
+    assert result["turbines"][0]["outcome"] == "behind_camera"
+    assert "occlusion" not in result["turbines"][0]
+
+
+def test_dom1_nodata_keeps_unmasked_turbine_and_reports_fallback(
+    client: TestClient, parameters: Parameters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _surface_wall(monkeypatch, distance_m=50, height_m=-9999)
+    parameters["occlusion"] = {"enabled": False}
+    baseline = client.post(URL, files=_parts(parameters)).json()
+    del parameters["occlusion"]
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["image"]["data"] == baseline["image"]["data"]
+    assert result["turbines"][0]["occlusion"] == {
+        "status": "skipped",
+        "reason": "no_data",
+    }
+    assert any(w["code"] == "DSM_OCCLUSION_SKIPPED" for w in result["warnings"])
+
+
+@pytest.mark.parametrize("value", [-1, 501, "10", None, True])
+def test_dom1_near_distance_requires_bounded_number(
+    client: TestClient, parameters: Parameters, value: object
+) -> None:
+    parameters["occlusion"] = {"enabled": True, "min_distance_m": value}
+    response = client.post(URL, files=_parts(parameters))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == "/occlusion/min_distance_m"
 
 
 def _jpeg_with_camera_exif(
@@ -844,12 +1163,14 @@ def test_upload_and_output_byte_limits(
             rejected.status_code == 413
             and rejected.json()["code"] == "PARAMETERS_TOO_LARGE"
         )
-    monkeypatch.setattr(visualization, "MAX_PNG_BYTES", 20)
-    rejected = client.post(URL, files=_parts(parameters, data))
-    assert (
-        rejected.status_code == 503
-        and rejected.json()["code"] == "OUTPUT_LIMIT_EXCEEDED"
-    )
+    monkeypatch.setattr(visualization, "MAX_OUTPUT_IMAGE_BYTES", 20)
+    for animation in (False, True):
+        parameters["animation"] = animation
+        rejected = client.post(URL, files=_parts(parameters, data))
+        assert (
+            rejected.status_code == 503
+            and rejected.json()["code"] == "OUTPUT_LIMIT_EXCEEDED"
+        )
 
 
 def test_upload_request_limit_counts_stream_without_content_length(

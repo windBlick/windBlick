@@ -125,13 +125,19 @@ class TurbineGeometry:
         return tuple(segments)
 
     def silhouette_polygons(
-        self, *, observer_east_m: float, observer_north_m: float
+        self,
+        *,
+        observer_east_m: float,
+        observer_north_m: float,
+        rotor_phase_deg: float = 0,
     ) -> tuple[Polygon3D, ...]:
         """Return tower and blade polygons in turbine-local east/north/up metres.
 
         The vertical plane faces the observer horizontally. Observer offsets
         are measured from the turbine base. If the horizontal positions
-        coincide, use an east-west plane.
+        coincide, use an east-west plane. The rotor phase is in degrees
+        clockwise when viewed from the front, from the pose with one blade
+        pointing straight up.
         """
         distance_m = math.hypot(observer_east_m, observer_north_m)
         if distance_m:
@@ -165,7 +171,11 @@ class TurbineGeometry:
             (blade_shoulder_m, blade_half_width_m),
             (0.0, root_half_width_m),
         )
-        for horizontal, vertical in _BLADE_DIRECTIONS:
+        phase = -math.radians(rotor_phase_deg % BLADE_SPACING_DEGREES)
+        sin_phase, cos_phase = math.sin(phase), math.cos(phase)
+        for sin_blade, cos_blade in _BLADE_DIRECTIONS:
+            horizontal = sin_blade * cos_phase + cos_blade * sin_phase
+            vertical = cos_blade * cos_phase - sin_blade * sin_phase
             profiles.append(
                 tuple(
                     (

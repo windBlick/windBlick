@@ -7,6 +7,15 @@
     "api_version": {
       "const": "0.1"
     },
+    "visualization": {
+      "enum": ["schematic", "blender"],
+      "default": "schematic"
+    },
+    "animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "Return a looped rotor GIF in schematic mode."
+    },
     "image": {
       "$ref": "#/$defs/Image"
     },
@@ -17,6 +26,23 @@
       "type": "boolean",
       "default": false,
       "description": "Opt into testing right-angle offsets if the EXIF heading puts every turbine outside the image. Explicit headings take precedence."
+    },
+    "occlusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "min_distance_m": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "default": 20,
+          "description": "Ignore surface cells along each sightline within this horizontal distance from the optical centre."
+        }
+      }
     },
     "turbines": {
       "type": "array",
@@ -49,6 +75,13 @@
     "turbines"
   ],
   "additionalProperties": false,
+  "if": {
+    "required": ["animation"],
+    "properties": { "animation": { "const": true } }
+  },
+  "then": {
+    "properties": { "visualization": { "const": "schematic" } }
+  },
   "$defs": {
     "Id": {
       "type": "string",

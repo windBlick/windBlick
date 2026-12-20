@@ -11,11 +11,12 @@ const session = useSessionStore()
 const res = computed(() => session.result!)
 const renderedUrl = computed(() => resultImageUrl(res.value))
 
-/** Turbines not drawn in the photo (outside the frame or behind the camera). */
-const notDrawn = computed(() => res.value.turbines.filter((t) => t.outcome !== 'drawn'))
+const outsideView = computed(() => res.value.turbines.filter(
+  (t) => t.outcome === 'outside_frame' || t.outcome === 'behind_camera',
+))
 
 const warning = computed(() => {
-  const n = notDrawn.value.length
+  const n = outsideView.value.length
   const total = res.value.turbines.length
   if (n === 0) return null
   if (n === total) return 'None of the selected turbines is within this photo’s field of view.'
@@ -42,13 +43,15 @@ const outcomeLabel: Record<TurbineOutcome, string> = {
   drawn: 'Drawn in photo',
   outside_frame: 'Outside frame',
   behind_camera: 'Behind camera',
+  occluded: 'Fully masked by the surface model',
 }
 
 const cameraRows = computed(() => {
   const c = res.value.camera_used
   const src = res.value.camera_value_sources
   const wgs = epsg25832ToWgs84(c.position)
-  const hfov = (2 * Math.atan(res.value.image.width_px / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
+  const sourceWidth = res.value.animation?.source_width_px ?? res.value.image.width_px
+  const hfov = (2 * Math.atan(sourceWidth / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
   return [
     {
       label: 'Position (WGS84)',
@@ -86,7 +89,8 @@ const cameraRows = computed(() => {
 function download() {
   const a = document.createElement('a')
   a.href = renderedUrl.value
-  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.png`
+  const extension = res.value.image.mime_type === 'image/gif' ? 'gif' : 'png'
+  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.${extension}`
   a.click()
 }
 </script>
@@ -104,7 +108,7 @@ function download() {
         <AppIcon name="warning" :size="18" />
         <span>
           {{ warning }}
-          <template v-if="notDrawn.length">({{ notDrawn.map((t) => t.label).join(', ') }})</template>
+          ({{ outsideView.map((t) => t.label).join(', ') }})
         </span>
       </div>
 
@@ -238,6 +242,7 @@ function download() {
   color: var(--green-900);
 }
 .outcome--outside_frame,
+.outcome--occluded,
 .outcome--behind_camera {
   background: var(--warning-bg);
   color: var(--warning-ink);

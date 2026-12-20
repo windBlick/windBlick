@@ -23,6 +23,10 @@ from wind_turbine_visualization.api.problems import (
     invalid_parameter,
     pointer,
 )
+from wind_turbine_visualization.geo.dsm import (
+    DEFAULT_MIN_DISTANCE_M,
+    MAX_MIN_DISTANCE_M,
+)
 
 VERSION = "0.1"
 MAX_TURBINES = 100
@@ -228,13 +232,25 @@ class Provenance(_ParametersModel):
     note: Annotated[str, StringConstraints(min_length=1, max_length=500)] | None = None
 
 
+class OcclusionOptions(_ParametersModel):
+    """Optional NRW DOM1 masking and the horizontal exclusion radius in metres."""
+
+    enabled: bool = True
+    min_distance_m: Annotated[Nonnegative, Field(le=MAX_MIN_DISTANCE_M)] = (
+        DEFAULT_MIN_DISTANCE_M
+    )
+
+
 class VisualizationParameters(_ParametersModel):
     """The transport model for one v0.1 visualization request."""
 
     api_version: Literal["0.1"]
+    visualization: Literal["schematic", "blender"] = "schematic"
+    animation: bool = False
     image: ImageAssertions = Field(default_factory=ImageAssertions)
     camera: CameraOverrides = Field(default_factory=CameraOverrides)
     assume_turbines_in_frame: bool = False
+    occlusion: OcclusionOptions = Field(default_factory=OcclusionOptions)
     turbines: Annotated[list[Turbine], Field(min_length=1, max_length=MAX_TURBINES)]
     provenance: Annotated[dict[str, Provenance], Field(max_length=256)] = Field(
         default_factory=dict
@@ -346,6 +362,11 @@ def parse_parameters(raw: bytes) -> VisualizationParameters:
         raise VisualizationProblem(
             422, code, "Check the visualization parameters.", errors=errors
         ) from exc
+
+    if parameters.animation and parameters.visualization != "schematic":
+        raise invalid_parameter(
+            "/animation", "Rotor animation requires the schematic renderer."
+        )
 
     ids: set[str] = set()
     features: set[tuple[str, str]] = set()
