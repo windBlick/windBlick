@@ -130,70 +130,72 @@ function onInput(key: CameraField, e: Event) {
 
 <template>
   <section class="card panel">
-    <header class="panel__head">
-      <h2>Camera &amp; Perspective</h2>
-      <button type="button" class="link" @click="emit('loadSample')">Load sample</button>
-    </header>
+    <h3 class="panel__heading">Camera &amp; Perspective</h3>
 
-    <span v-if="detected.gps && detected.compass" class="badge badge-success">
-      GPS &amp; Compass detected <AppIcon name="check" :size="12" />
-    </span>
-    <span v-else-if="detected.gps" class="badge badge-warning">
-      <AppIcon name="warning" :size="13" /> GPS found, no true-north heading
-    </span>
-    <span v-else class="badge badge-warning"><AppIcon name="warning" :size="13" /> No location data in photo</span>
-
-    <p class="panel__intro">Empty fields are taken from the photo where possible. Values you enter replace the photo’s values. <button type="button" class="link" aria-haspopup="dialog" @click="showTips = true">Which values should I use?</button></p>
-
-    <div class="grid">
-      <div
-        v-for="f in fields"
-        :key="f.key"
-        class="field"
-        :class="{ 'field--full': f.key === 'horizontalFovDeg' }"
-        :title="f.help"
-      >
-        <label :for="`cam-${f.key}`" class="field-label">
-          {{ f.label }} <span class="unit">({{ f.unit }})</span>
-          <span v-if="f.key === 'horizontalFovDeg' && fovIsEstimated" class="est-tag">estimated</span>
-        </label>
-        <input
-          :id="`cam-${f.key}`"
-          class="input"
-          type="number"
-          inputmode="decimal"
-          :step="f.step"
-          :min="f.min"
-          :max="f.max"
-          :value="overrides[f.key] ?? ''"
-          :placeholder="placeholder[f.key]"
-          :aria-invalid="!!errorFor(f.key)"
-          :aria-describedby="errorFor(f.key) ? `err-${f.key}` : undefined"
-          @change="onInput(f.key, $event)"
-        />
-        <div v-if="f.key === 'horizontalFovDeg' && lensPresets.length" class="lens-presets" role="group" aria-label="Typical phone lens presets">
-          <span class="lens-presets__label">Phone lens:</span>
-          <button
-            v-for="p in lensPresets"
-            :key="p.id"
-            type="button"
-            class="lens-chip"
-            :class="{ 'lens-chip--active': overrides.horizontalFovDeg === p.fovDeg }"
-            :aria-pressed="overrides.horizontalFovDeg === p.fovDeg"
-            @click="emit('applyLensPreset', p.focalLength35mm)"
-          >
-            {{ p.label }} <span class="lens-chip__deg">≈ {{ p.fovDeg }}°</span>
-          </button>
-        </div>
-        <span v-if="errorFor(f.key)" :id="`err-${f.key}`" class="field-error">
-          {{ errorFor(f.key) }}
+    <div class="panel__body">
+      <div class="panel__status">
+        <span v-if="detected.gps && detected.compass" class="badge badge-success">
+          GPS &amp; Compass detected <AppIcon name="check" :size="12" />
         </span>
+        <span v-else-if="detected.gps" class="badge badge-warning">
+          <AppIcon name="warning" :size="13" /> GPS found, no true-north heading
+        </span>
+        <span v-else class="badge badge-warning"><AppIcon name="warning" :size="13" /> No location data in photo</span>
+        <button type="button" class="link" @click="emit('loadSample')">Load sample</button>
       </div>
-    </div>
 
-    <ul v-if="notes.length" class="notes">
-      <li v-for="n in notes" :key="n"><AppIcon name="info" :size="14" /> {{ n }}</li>
-    </ul>
+      <p class="panel__intro">Empty fields are taken from the photo where possible. Values you enter replace the photo’s values. <button type="button" class="link" aria-haspopup="dialog" @click="showTips = true">Which values should I use?</button></p>
+
+      <div class="grid">
+        <div
+          v-for="f in fields"
+          :key="f.key"
+          class="field"
+          :class="{ 'field--full': f.key === 'horizontalFovDeg' }"
+          :title="f.help"
+        >
+          <label :for="`cam-${f.key}`" class="field-label">
+            {{ f.label }} <span class="unit">({{ f.unit }})</span>
+            <span v-if="f.key === 'horizontalFovDeg' && fovIsEstimated" class="est-tag">estimated</span>
+          </label>
+          <input
+            :id="`cam-${f.key}`"
+            class="input"
+            type="number"
+            inputmode="decimal"
+            :step="f.step"
+            :min="f.min"
+            :max="f.max"
+            :value="overrides[f.key] ?? ''"
+            :placeholder="placeholder[f.key]"
+            :aria-invalid="!!errorFor(f.key)"
+            :aria-describedby="errorFor(f.key) ? `err-${f.key}` : undefined"
+            @change="onInput(f.key, $event)"
+          />
+          <div v-if="f.key === 'horizontalFovDeg' && lensPresets.length" class="lens-presets" role="group" aria-label="Typical phone lens presets">
+            <span class="lens-presets__label">Phone lens:</span>
+            <button
+              v-for="p in lensPresets"
+              :key="p.id"
+              type="button"
+              class="lens-chip"
+              :class="{ 'lens-chip--active': overrides.horizontalFovDeg === p.fovDeg }"
+              :aria-pressed="overrides.horizontalFovDeg === p.fovDeg"
+              @click="emit('applyLensPreset', p.focalLength35mm)"
+            >
+              {{ p.label }} <span class="lens-chip__deg">≈ {{ p.fovDeg }}°</span>
+            </button>
+          </div>
+          <span v-if="errorFor(f.key)" :id="`err-${f.key}`" class="field-error">
+            {{ errorFor(f.key) }}
+          </span>
+        </div>
+      </div>
+
+      <ul v-if="notes.length" class="notes">
+        <li v-for="n in notes" :key="n"><AppIcon name="info" :size="14" /> {{ n }}</li>
+      </ul>
+    </div>
     <PhotoTipsModal v-if="showTips" initial-tab="values" @close="showTips = false" />
   </section>
 </template>
@@ -205,17 +207,22 @@ function onInput(key: CameraField, e: Event) {
   flex-direction: column;
   gap: 12px;
 }
-.panel__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-.panel__head h2 {
-  font-size: 18px;
+.panel__heading {
+  margin: 0;
+  font-size: 16px;
   font-weight: 600;
 }
-.panel .badge {
-  align-self: flex-start;
+.panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel__status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .panel__intro {
   font-size: 12px;

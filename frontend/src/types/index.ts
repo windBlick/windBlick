@@ -42,6 +42,8 @@ export interface CameraOverrideForm {
 
 export type CameraField = keyof CameraOverrideForm
 
+export type AnimationStyleOption = 'schematic' | 'schematic-animated' | 'blender'
+
 /**
  * What the browser could read from the photo, for display and map centring
  * only. The backend does its own authoritative EXIF resolution.
