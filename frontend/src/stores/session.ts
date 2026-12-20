@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
+  AnimationStyleOption,
   CameraElevationOverride,
   CameraField,
   CameraOverrideForm,
@@ -51,9 +52,18 @@ export function buildParameters(
   overrides: CameraOverrideForm,
   turbines: Turbine[],
   overrideSource: FieldProvenance['source'],
+  animationStyle: AnimationStyleOption = 'schematic',
+  occlusionEnabled = true,
 ): VisualizationParameters {
   const o = overrides
-  const params: VisualizationParameters = { api_version: API_VERSION, turbines, reference_points: [] }
+  const params: VisualizationParameters = {
+    api_version: API_VERSION,
+    visualization: animationStyle === 'blender' ? 'blender' : 'schematic',
+    animation: animationStyle === 'schematic-animated',
+    occlusion: { enabled: occlusionEnabled },
+    turbines,
+    reference_points: [],
+  }
   const camera: NonNullable<VisualizationParameters['camera']> = {}
   const provenance: Record<string, FieldProvenance> = {}
 
@@ -101,6 +111,8 @@ export const useSessionStore = defineStore('session', () => {
   /** True when horizontalFovDeg was filled from a smartphone lens estimate (no EXIF focal length). */
   const fovIsEstimated = ref(false)
   const turbines = ref<Turbine[]>([])
+  const animationStyle = ref<AnimationStyleOption>('schematic')
+  const occlusionEnabled = ref(true)
 
   const result = ref<VisualizationResponse | null>(null)
   const loading = ref(false)
@@ -233,12 +245,28 @@ export const useSessionStore = defineStore('session', () => {
     invalidate()
   }
 
+  function setAnimationStyle(style: AnimationStyleOption) {
+    animationStyle.value = style
+    invalidate()
+  }
+
+  function setOcclusionEnabled(enabled: boolean) {
+    occlusionEnabled.value = enabled
+    invalidate()
+  }
+
   async function generate(): Promise<boolean> {
     if (!photo.value || !turbines.value.length) return false
     loading.value = true
     problem.value = null
     try {
-      const params = buildParameters(overrides.value, turbines.value, overrideSource.value)
+      const params = buildParameters(
+        overrides.value,
+        turbines.value,
+        overrideSource.value,
+        animationStyle.value,
+        occlusionEnabled.value,
+      )
       result.value = await createVisualization(photo.value.file, params)
       return true
     } catch (e) {
@@ -266,6 +294,8 @@ export const useSessionStore = defineStore('session', () => {
     overrides,
     fovIsEstimated,
     turbines,
+    animationStyle,
+    occlusionEnabled,
     result,
     loading,
     problem,
@@ -280,6 +310,8 @@ export const useSessionStore = defineStore('session', () => {
     applyLensPreset,
     toggleTurbine,
     removeTurbine,
+    setAnimationStyle,
+    setOcclusionEnabled,
     generate,
   }
 })

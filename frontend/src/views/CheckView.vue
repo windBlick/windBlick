@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import TurbineMap from '../components/check/TurbineMap.vue'
+import AnimationStyle from '../components/check/AnimationStyle.vue'
 import CameraPanel from '../components/check/CameraPanel.vue'
 import TurbineList from '../components/check/TurbineList.vue'
 import { CAMERA_FIELD_PATHS, useSessionStore } from '../stores/session'
@@ -44,6 +45,12 @@ const bannerTitle = computed(() => {
       return 'Terrain elevation service unavailable'
     case 'RENDER_CAPACITY_EXCEEDED':
       return 'Server is currently busy'
+    case 'BLENDER_UNAVAILABLE':
+      return 'Blender renderer is currently unavailable'
+    case 'BLENDER_TIMEOUT':
+      return 'Blender rendering timed out'
+    case 'BLENDER_WORK_LIMIT':
+      return 'Blender rendering limit exceeded'
     case 'INVALID_IMAGE':
     case 'UNSUPPORTED_IMAGE_TYPE':
     case 'IMAGE_TOO_LARGE':
@@ -92,6 +99,12 @@ async function generate() {
         />
       </div>
       <div class="side">
+        <AnimationStyle
+          :model-value="session.animationStyle"
+          :occlusion-enabled="session.occlusionEnabled"
+          @update:model-value="session.setAnimationStyle"
+          @update:occlusion-enabled="session.setOcclusionEnabled"
+        />
         <CameraPanel
           :overrides="session.overrides"
           :exif="session.exif"

@@ -42,13 +42,15 @@ const outcomeLabel: Record<TurbineOutcome, string> = {
   drawn: 'Drawn in photo',
   outside_frame: 'Outside frame',
   behind_camera: 'Behind camera',
+  occluded: 'Occluded',
 }
 
 const cameraRows = computed(() => {
   const c = res.value.camera_used
   const src = res.value.camera_value_sources
   const wgs = epsg25832ToWgs84(c.position)
-  const hfov = (2 * Math.atan(res.value.image.width_px / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
+  const sourceWidth = res.value.animation?.source_width_px ?? res.value.image.width_px
+  const hfov = (2 * Math.atan(sourceWidth / (2 * c.intrinsics.fx_px)) * 180) / Math.PI
   return [
     {
       label: 'Position (WGS84)',
@@ -84,9 +86,10 @@ const cameraRows = computed(() => {
 })
 
 function download() {
+  const ext = res.value.image.mime_type === 'image/gif' ? 'gif' : 'png'
   const a = document.createElement('a')
   a.href = renderedUrl.value
-  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.png`
+  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.${ext}`
   a.click()
 }
 </script>
@@ -238,7 +241,8 @@ function download() {
   color: var(--green-900);
 }
 .outcome--outside_frame,
-.outcome--behind_camera {
+.outcome--behind_camera,
+.outcome--occluded {
   background: var(--warning-bg);
   color: var(--warning-ink);
 }
