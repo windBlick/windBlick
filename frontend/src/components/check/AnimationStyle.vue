@@ -24,19 +24,19 @@ const options: StyleChoice[] = [
     id: 'schematic',
     label: 'Schematic',
     description: 'Static blue turbine silhouette (PNG)',
-    preview: '/sample/example_preview.png',
+    preview: '/sample/windturbine_schemantic.jpeg',
   },
   {
     id: 'schematic-animated',
     label: 'Schematic Animated',
     description: 'Looped blue silhouette with rotating blades (GIF)',
-    preview: '/sample/example_preview.png',
+    preview: '/sample/windturbine_schemantic_animated.gif',
   },
   {
     id: 'blender',
     label: 'Blender',
     description: 'Realistic 3D turbine render with solar lighting (PNG) Note: This can take a few minutes to generate!',
-    preview: '/sample/example_preview.png',
+    preview: '/sample/windturbine_blender.jpeg',
   },
 ]
 
@@ -106,7 +106,7 @@ function onOcclusionChange(e: Event) {
 .option {
   flex: 1;
   width: 100%;
-  padding: 14px;
+  padding: 10px 14px 10px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -135,8 +135,8 @@ function onOcclusionChange(e: Event) {
   border-color: var(--green-600);
 }
 .option__thumb {
-  width: clamp(128px, 34%, 190px);
-  aspect-ratio: 16 / 10;
+  width: clamp(136px, 45%, 260px);
+  aspect-ratio: 4 / 3;
   height: auto;
   flex: none;
   object-fit: cover;
