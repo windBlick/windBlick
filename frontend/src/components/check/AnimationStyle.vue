@@ -47,7 +47,7 @@ function onOcclusionChange(e: Event) {
 
 <template>
   <section class="card panel">
-    <h2 id="animation-style-heading">Animation Style</h2>
+    <h2 id="animation-style-heading">Visualisation Style</h2>
     <div class="options" role="radiogroup" aria-labelledby="animation-style-heading">
       <button
         v-for="opt in options"
