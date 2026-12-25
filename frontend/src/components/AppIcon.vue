@@ -12,6 +12,7 @@ export type IconName =
   | 'camera'
   | 'check'
   | 'chevrons'
+  | 'chevron-down'
   | 'turbine'
   | 'cursor'
 
@@ -78,6 +79,9 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 18 })
     <template v-else-if="name === 'chevrons'">
       <path d="m9 7-5 5 5 5" />
       <path d="m15 7 5 5-5 5" />
+    </template>
+    <template v-else-if="name === 'chevron-down'">
+      <path d="m6 9 6 6 6-6" />
     </template>
     <template v-else-if="name === 'turbine'">
       <path d="M12 12v9" />

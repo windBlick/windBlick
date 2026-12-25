@@ -82,7 +82,8 @@ function onKey(e: KeyboardEvent) {
   border-radius: var(--radius-lg);
   overflow: hidden;
   cursor: ew-resize;
-  touch-action: none;
+  /* Horizontal drags move the slider; vertical swipes still scroll the page */
+  touch-action: pan-y;
   user-select: none;
   background: #dfe5dc;
 }

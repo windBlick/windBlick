@@ -87,10 +87,10 @@ const cameraRows = computed(() => {
 })
 
 function download() {
+  const ext = res.value.image.mime_type === 'image/gif' ? 'gif' : 'png'
   const a = document.createElement('a')
   a.href = renderedUrl.value
-  const extension = res.value.image.mime_type === 'image/gif' ? 'gif' : 'png'
-  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.${extension}`
+  a.download = `windblick-${(session.photo?.name ?? 'preview').replace(/\.[^.]+$/, '')}.${ext}`
   a.click()
 }
 </script>
@@ -242,8 +242,8 @@ function download() {
   color: var(--green-900);
 }
 .outcome--outside_frame,
-.outcome--occluded,
-.outcome--behind_camera {
+.outcome--behind_camera,
+.outcome--occluded {
   background: var(--warning-bg);
   color: var(--warning-ink);
 }
@@ -255,5 +255,16 @@ function download() {
 }
 .actions__download {
   margin-left: auto;
+}
+@media (max-width: 600px) {
+  .actions {
+    flex-direction: column;
+  }
+  .actions .btn {
+    width: 100%;
+  }
+  .actions__download {
+    margin-left: 0;
+  }
 }
 </style>
