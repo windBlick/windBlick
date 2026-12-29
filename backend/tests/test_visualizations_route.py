@@ -434,11 +434,14 @@ def _jpeg_with_camera_exif(
     gps_date: str | None = None,
     equivalent_focal_length: int | None = None,
     digital_zoom_ratio: IFDRational | None = None,
+    make: str | None = None,
 ) -> bytes:
     size = (100, 80)
     exif = Image.Exif()
     exif[ExifTags.Base.Orientation] = orientation
     exif[ExifTags.Base.ImageDescription] = "Private fixture metadata"
+    if make is not None:
+        exif[ExifTags.Base.Make] = make
     gps = {
         ExifTags.GPS.GPSLongitudeRef: "E",
         ExifTags.GPS.GPSLongitude: (IFDRational(9), IFDRational(0), IFDRational(0)),
@@ -938,6 +941,33 @@ def test_35mm_fov_uses_the_normalized_raster_and_digital_zoom(
     tags = result["camera_value_sources"]["/intrinsics/fx_px"]["exif_tags"]
     assert "Orientation" in tags
     assert ("DigitalZoomRatio" in tags) == (scale > 1)
+
+
+def test_apple_35mm_equivalent_already_includes_digital_zoom(
+    client: TestClient, parameters: Parameters
+) -> None:
+    image = _jpeg_with_camera_exif(
+        orientation=6,
+        equivalent_focal_length=50,
+        digital_zoom_ratio=IFDRational(2),
+        make="Apple",
+    )
+    parameters["camera"]["intrinsics"] = {"kind": "horizontal_fov"}
+    response = client.post(URL, files=_parts(parameters, image, JPEG_TYPE))
+    assert response.status_code == 200
+    result = response.json()
+    intrinsics = result["camera_used"]["intrinsics"]
+    assert intrinsics["fx_px"] == pytest.approx(147.99, abs=0.01)
+    tags = result["camera_value_sources"]["/intrinsics/fx_px"]["exif_tags"]
+    assert "DigitalZoomRatio" not in tags
+
+
+def test_pixel_limit_accepts_24_megapixel_phone_photos() -> None:
+    # iPhone "24 MP" photos are 5712 x 4284, slightly above 24 million pixels.
+    photo = normalization.load_normalized_image(
+        _raster((5712, 4284), fmt="JPEG"), JPEG_TYPE
+    )
+    assert (photo.width_px, photo.height_px) == (5712, 4284)
 
 
 @pytest.mark.parametrize(
