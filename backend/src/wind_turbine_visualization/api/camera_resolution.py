@@ -50,6 +50,22 @@ class _Value:
     origin: ValueSource
 
 
+ORIENTATION_FIELDS = ("heading_deg", "pitch_deg", "roll_deg")
+
+
+@dataclass(frozen=True)
+class SolvedOrientation:
+    """All three angles after calibration, and the names of the fitted ones."""
+
+    angles: dict[str, float]
+    solved: tuple[str, ...]
+
+
+type OrientationSolver = Callable[
+    [ProjectedPosition, CameraIntrinsics, dict[str, float]], SolvedOrientation
+]
+
+
 @dataclass(frozen=True)
 class ResolvedCamera:
     """Camera objects for rendering, plus the effective response values."""
@@ -227,8 +243,13 @@ def resolve_camera(
     image: NormalizedImage,
     *,
     ground_elevation_at: Callable[[float, float], float],
+    solve_orientation: OrientationSolver | None = None,
 ) -> ResolvedCamera:
-    """Resolve camera values and sample terrain after validating other inputs."""
+    """Resolve camera values and sample terrain after validating other inputs.
+
+    With solve_orientation, missing orientation angles are not an error: the
+    solver receives the known ones as starting values and returns all three.
+    """
     missing: list[FieldError] = []
     horizontal = _resolve_horizontal(overrides.position, image.camera_exif, missing)
     elevation_override = overrides.position.elevation
@@ -240,7 +261,8 @@ def resolve_camera(
                 "message": "Provide the drone elevation in metres NHN (DHHN2016).",
             }
         )
-    angles = {}
+    angles: dict[str, _Value] = {}
+    unresolved_angles: list[FieldError] = []
     for field, hint in (
         (
             "heading_deg",
@@ -253,7 +275,7 @@ def resolve_camera(
             f"{ORIENTATION}/{field}",
             getattr(overrides.orientation, field),
             getattr(image.camera_exif, field, None),
-            missing,
+            missing if solve_orientation is None else unresolved_angles,
             hint,
         )
         if value is not None:
@@ -292,6 +314,23 @@ def resolve_camera(
         }
     orientation = {field: value.number for field, value in angles.items()}
     position = ProjectedPosition(**coordinates, elevation_m=elevation_m)
+    if solve_orientation is not None:
+        solution = solve_orientation(position, intrinsics, orientation)
+        orientation = solution.angles
+        origin: ValueSource = {
+            "source": "derived",
+            "input_paths": ["/reference_points"],
+        }
+        # An unsolved angle keeps its source. Unknown ones were assumed.
+        angles = {
+            field: _Value(
+                orientation[field],
+                origin
+                if field in solution.solved or field not in angles
+                else angles[field].origin,
+            )
+            for field in ORIENTATION_FIELDS
+        }
     projection = CameraProjection(**orientation, intrinsics=intrinsics)
     used: dict[str, dict[str, object]] = {
         "position": {

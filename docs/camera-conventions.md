@@ -58,7 +58,7 @@ Use a pinhole model with zero skew and no distortion correction. With normalized
 
 ## Image orientation and inputs
 
-- Upload the original image. The backend applies EXIF rotation or reflection once. Preview clicks, projection, intrinsics and future reference points use the same upright raster. Convert preview clicks from CSS coordinates using the displayed image rectangle and scale, accounting for letterboxing and the pixel-centre convention.
+- Upload the original image. The backend applies EXIF rotation or reflection once. Preview clicks, projection, intrinsics and reference points use the same upright raster. Convert preview clicks from CSS coordinates using the displayed image rectangle and scale, accounting for letterboxing and the pixel-centre convention.
 - Normalize metadata from the source to the final image frame before using it. A 90° raster rotation swaps dimensions. A reflection cannot be represented by a roll alone. EXIF `Orientation` defines pixel layout. It supplies neither pitch nor roll.
 - Explicit camera fields override usable EXIF per field. Unknown required measurements after resolution return `CAMERA_PARAMETERS_UNRESOLVED`. A magnetic heading needs a verified conversion. Browser `alpha`, `beta`, `gamma` require a device-to-optical-frame conversion that accounts for the lens, screen orientation and mirroring. [W3C device orientation](https://www.w3.org/TR/orientation-event/)
 

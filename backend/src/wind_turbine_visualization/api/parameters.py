@@ -30,6 +30,7 @@ from wind_turbine_visualization.geo.dsm import (
 
 VERSION = "0.1"
 MAX_TURBINES = 100
+MAX_REFERENCE_POINTS = 10
 VERTICAL_DATUM = "DHHN2016_NHN"
 OPERATING_LAYER = "erneuerbare_energien_wfs:Windenergieinbetrieb"
 APPROVED_LAYER = "erneuerbare_energien_wfs:Windenergiegehnemigt"
@@ -241,6 +242,39 @@ class OcclusionOptions(_ParametersModel):
     )
 
 
+class ImagePoint(_ParametersModel):
+    """A pixel in the orientation-normalized photograph."""
+
+    x_px: Nonnegative
+    y_px: Nonnegative
+
+
+class MapPosition(_ParametersModel):
+    """EPSG:25832 coordinates of a feature identified on the overhead map."""
+
+    easting_m: Number
+    northing_m: Number
+
+
+class ReferencePoint(_ParametersModel):
+    """The same physical feature marked in the photo and on the map.
+
+    height_reference says whether the feature lies on the ground (DGM1) or on
+    top of an object such as a roof or tree (DOM1).
+    """
+
+    id: Id
+    image_point: ImagePoint
+    map_position: MapPosition
+    height_reference: Literal["ground", "surface"]
+    map_source: (
+        Annotated[str, StringConstraints(min_length=1, max_length=500)] | None
+    ) = None
+    map_date: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = (
+        None
+    )
+
+
 class VisualizationParameters(_ParametersModel):
     """The transport model for one v0.1 visualization request."""
 
@@ -255,9 +289,9 @@ class VisualizationParameters(_ParametersModel):
     provenance: Annotated[dict[str, Provenance], Field(max_length=256)] = Field(
         default_factory=dict
     )
-    reference_points: Annotated[list[object], Field(max_length=0)] = Field(
-        default_factory=list
-    )
+    reference_points: Annotated[
+        list[ReferencePoint], Field(max_length=MAX_REFERENCE_POINTS)
+    ] = Field(default_factory=list)
 
 
 def _unique_properties(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -323,15 +357,6 @@ def parse_parameters(raw: bytes) -> VisualizationParameters:
                 code="UNSUPPORTED_API_VERSION",
             )
         if (
-            isinstance(document.get("reference_points"), list)
-            and document["reference_points"]
-        ):
-            raise invalid_parameter(
-                "/reference_points",
-                "Reference-point calibration is unavailable in v0.1.",
-                code="FEATURE_NOT_SUPPORTED",
-            )
-        if (
             isinstance(document.get("turbines"), list)
             and len(document["turbines"]) > MAX_TURBINES
         ):
@@ -385,6 +410,13 @@ def parse_parameters(raw: bytes) -> VisualizationParameters:
             )
         ids.add(turbine.id)
         features.add(feature)
+    point_ids: set[str] = set()
+    for index, point in enumerate(parameters.reference_points):
+        if point.id in point_ids:
+            raise invalid_parameter(
+                f"/reference_points/{index}/id", "Reference point IDs must be unique."
+            )
+        point_ids.add(point.id)
     for path in parameters.provenance:
         if not _has_pointer(document, path):
             raise invalid_parameter(

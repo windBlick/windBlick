@@ -64,9 +64,9 @@
     },
     "reference_points": {
       "type": "array",
-      "maxItems": 0,
+      "maxItems": 10,
       "items": {
-        "$ref": "#/$defs/ReferencePointFuture"
+        "$ref": "#/$defs/ReferencePoint"
       }
     }
   },
@@ -466,7 +466,7 @@
       ],
       "additionalProperties": false
     },
-    "ReferencePointFuture": {
+    "ReferencePoint": {
       "type": "object",
       "properties": {
         "id": {
@@ -477,6 +477,9 @@
         },
         "map_position": {
           "$ref": "#/$defs/ProjectedCoordinates"
+        },
+        "height_reference": {
+          "enum": ["ground", "surface"]
         },
         "map_source": {
           "type": "string",
@@ -492,7 +495,8 @@
       "required": [
         "id",
         "image_point",
-        "map_position"
+        "map_position",
+        "height_reference"
       ],
       "additionalProperties": false
     },

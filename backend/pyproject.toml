@@ -14,6 +14,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pygeomag>=1.1.0,<2",
     "pyproj>=3.7.2",
+    "scipy>=1.15",
 ]
 
 [build-system]

@@ -11,7 +11,7 @@ This separates capture from rendering and supports future in-browser capture wit
 | Frontend | Preview and upload the original image with EXIF preserved; allow optional camera corrections; convert any explicitly supplied device readings to the contract convention; select NRW WFS turbines; show results and field-specific errors. |
 | Python backend | Decode and normalize image orientation; extract and normalize supported EXIF; apply explicit camera overrides per field; validate the resolved camera; transform coordinates, sample terrain and render. Return effective values and their origins. Keep metadata resolution separate from projection. |
 | WFS integration adapter | Read the fixed NRW service, convert source strings/geometry into typed records, and preserve provenance/status. The adapter may run client-side or behind an approved backend proxy; that deployment choice is separate from the rendering contract. |
-| Future calibration backend | Resolve reference-point surface heights from a DSM, check quality/coverage, and estimate pose. The frontend sends matched image pixels and map coordinates, not DSM heights. |
+| Calibration backend | Resolve reference-point heights from DGM1 or DOM1, check quality/coverage, and estimate the camera orientation. The frontend sends matched image pixels and map coordinates, not DSM heights. |
 
 Status is carried for neutral interpretation and possible status-based rendering colours. It also distinguishes the use cases of visualizing approved projects and comparing existing turbines against real photographs. Colour must not imply approval or opposition to wind power.
 
@@ -66,7 +66,7 @@ two concurrent renders. A busy process returns `RENDER_CAPACITY_EXCEEDED`.
 | `Id` | Nonempty string, at most 128 characters; unique within its request collection. |
 | `Number` | Finite JSON number. Numeric strings, `NaN`, and infinity are invalid. |
 | `Timestamp` | RFC 3339 date-time with explicit UTC offset, preferably `Z`. |
-| `ProjectedCoordinates` | `{easting_m, northing_m}` in ETRS89 / UTM zone 32N (EPSG:25832). Both values are metres. Used for turbines, future map points, and the effective camera position. |
+| `ProjectedCoordinates` | `{easting_m, northing_m}` in ETRS89 / UTM zone 32N (EPSG:25832). Both values are metres. Used for turbines, reference map points, and the effective camera position. |
 | `CameraGeographicCoordinates` | Camera input only. WGS84 (EPSG:4326) `{longitude_deg, latitude_deg}` in decimal degrees. Longitude −180…180, latitude −90…90. |
 | `Elevation` | `{value_m, datum, source, uncertainty_m?}`. v0.1 uses absolute height above NHN in DHHN2016: `datum: "DHHN2016_NHN"`. `source` is `survey`, `user_input`, `fixture`, or `backend_model` for turbine inputs; camera overrides and resolved camera elevations also allow `exif`. Optional uncertainty is a nonnegative number in metres. |
 | `Position` | `ProjectedCoordinates`. The effective camera position includes its resolved `elevation`. A legacy turbine request can still include an `elevation` object. The backend uses NRW DGM1 for the turbine base. |
@@ -103,13 +103,13 @@ R = required in the JSON request; O = optional in the request. All camera fields
 | `occlusion.enabled` | Boolean | O | Defaults to `true`. Set to `false` to render without DOM1 masking. |
 | `occlusion.min_distance_m` | Number | O | Ignore the surface within this horizontal distance from the camera, in metres. Range 0–500, default 20. Only used when masking is enabled. |
 | `provenance` | Map of JSON Pointer → FieldProvenance | O | Origin of selected parameter values, e.g. `/camera/orientation/heading_deg`. Pointers must resolve to submitted parameters outside `provenance` itself. No duplicate copy of raw personal metadata. |
-| `reference_points` | ReferencePoint[] | O, reserved | Omit or send `[]` in v0.1. Nonempty input returns `FEATURE_NOT_SUPPORTED`; never silently ignore it. |
+| `reference_points` | ReferencePoint[] | O | Up to 10 photo/map matches that calibrate the camera orientation. See [reference point calibration](#6-reference-point-calibration). Omit or send `[]` to skip it. |
 | `image.width_px` | Positive integer | O | Expected width after backend EXIF orientation normalization; verify against decoded pixels. |
 | `image.height_px` | Positive integer | O | Expected height after backend EXIF orientation normalization. |
 | `image.orientation` | String literal | O | `"normalized"` asserts that uploaded pixels are already upright and EXIF orientation is absent or 1. Omit for original photos. |
 | `image.captured_at` | Timestamp | O | Actual photo capture time, if known. Do not substitute upload time. |
 
-**Normalization:** Upload the original file by default; do not re-encode it merely to preview it or write corrections into EXIF. The backend reads metadata before applying EXIF rotation/reflection exactly once, then renders in the upright image frame. For example, a 1200 × 800 stored raster rotated by 90° produces an 800 × 1200 normalized raster. Optional dimension assertions describe that normalized result. An explicit `image.orientation: "normalized"` assertion conflicting with EXIF returns `IMAGE_NOT_NORMALIZED`. Missing orientation means identity; malformed/unsupported structural orientation returns `INVALID_IMAGE`. Preview, camera overrides, and future reference points must use the same normalized frame. EXIF-derived pose and intrinsics must be transformed into that frame together with the pixels.
+**Normalization:** Upload the original file by default; do not re-encode it merely to preview it or write corrections into EXIF. The backend reads metadata before applying EXIF rotation/reflection exactly once, then renders in the upright image frame. For example, a 1200 × 800 stored raster rotated by 90° produces an 800 × 1200 normalized raster. Optional dimension assertions describe that normalized result. An explicit `image.orientation: "normalized"` assertion conflicting with EXIF returns `IMAGE_NOT_NORMALIZED`. Missing orientation means identity; malformed/unsupported structural orientation returns `INVALID_IMAGE`. Preview, camera overrides, and reference points must use the same normalized frame. EXIF-derived pose and intrinsics must be transformed into that frame together with the pixels.
 
 Cropping/resizing/re-encoding is not required for the MVP. If a client nevertheless submits an edited raster, it must remove stale camera tags and supply affected effective parameters, retaining only metadata that still applies. Missing values cannot be reconstructed from stripped EXIF. Do not copy private EXIF into the output image or logs; retain original uploads only for request processing. A suitable established orientation operation is documented by [Pillow ImageOps.exif_transpose](https://pillow.readthedocs.io/en/stable/reference/ImageOps.html#PIL.ImageOps.exif_transpose).
 
@@ -238,33 +238,49 @@ A possible later extension is to integrate planned, not-yet-approved turbines fr
 
 Use a single `status` string throughout requests and turbine results. It expresses the selected source category rather than two independently inferred lifecycle dimensions. For optional status-based colours, use that same value as the display category. A future colour palette needs a legend and redundant text labels; colours must not change dimensions or projection. The response reports the actual style used. Uniform colouring remains valid for the initial renderer.
 
-## 6. Future reference points
+## 6. Reference point calibration
 
-The reserved `ReferencePoint` type is:
+Reference points mark the same physical feature in the photo and on the overhead map, for example a pavement corner, a roof ridge end or a church tower. The backend fits the camera orientation to them before rendering.
 
-| Field | Type | Required when supported | Meaning |
+| Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `id` | Id | Yes | Stable pairing and diagnostics identifier. |
-| `image_point` | PixelPoint | Yes | Click in the backend-normalized photograph, using the matching preview coordinate frame. |
-| `map_position` | ProjectedCoordinates | Yes | The same physical feature identified in the overhead image, in EPSG:25832. |
-| `map_source` | String | Optional | Orthophoto/source identifier for provenance, not a URL to fetch blindly. |
-| `map_date` | String | Optional | Source date/version if known. |
-
-Illustrative future entry:
+| `id` | Id | Yes | Unique within the request. Used in diagnostics. |
+| `image_point` | PixelPoint | Yes | Click in the backend-normalized photograph, inside its bounds. |
+| `map_position` | ProjectedCoordinates | Yes | The same feature on the overhead map, in EPSG:25832. |
+| `height_reference` | Enum | Yes | `ground` for a feature on the terrain (NRW DGM1), `surface` for the top of a building, tree or other object (NRW DOM1). |
+| `map_source` | String | No | Orthophoto/source identifier for provenance, not a URL to fetch. |
+| `map_date` | String | No | Source date/version if known. |
 
 ```json
 {
-  "id": "anchor-1",
+  "id": "roof-corner",
   "image_point": {"x_px": 410.5, "y_px": 380.25},
   "map_position": {"easting_m": 397971.486, "northing_m": 5774330.976},
-  "map_source": "documented-orthophoto-layer",
-  "map_date": "2026"
+  "height_reference": "surface"
 }
 ```
 
-There is intentionally no frontend `elevation` field for reference points. The future backend obtains surface elevations from a DSM and records dataset, vertical datum, sampling method, resolution, and coverage/NoData checks. A roof point must use the roof surface, not DTM ground height; sampling at edges and vegetation needs uncertainty checks. A 2D coordinate plus a DSM sample does not guarantee that the clicked physical feature was identified correctly.
+There is no elevation field. The backend reads the height of the 1 m cell containing the point, in DHHN2016. A feature halfway up a wall has no height in either model and cannot be used. DOM1 has its own survey date and can differ from the photo.
 
-Nonempty points are rejected in v0.1. Before enabling them in a later version, define the solver, parameters to refine, minimum/degenerate configurations, quality criteria, DSM failure semantics, and a calibration-result schema with resolved heights, residuals, and accepted/rejected point IDs. Optional camera overrides and EXIF fallback are independent of this reserved field; unresolved camera values remain errors until an explicitly supported calibration workflow exists.
+**Solver.** Camera position and intrinsics stay fixed. Heading and pitch are always fitted. Roll is fitted when two points are at least 10 degrees apart in both the photo and the world, and then moves at most 45 degrees from its starting value or from level. The fit is a non-linear least squares over the difference between the clicked and the predicted sightlines, from several starting headings.
+
+**Starting values.** `heading_deg`, `pitch_deg` and `roll_deg` from overrides or EXIF are optional when reference points are given. An unfitted roll keeps its starting value, or 0 if unknown. Position and intrinsics must still resolve as usual. Position errors are not corrected: 5 m at a point 50 m away is about 6 degrees. Prefer points at least 100 m away and spread across the photo.
+
+**Result.** `camera_used.orientation` holds the calibrated angles. Fitted and assumed angles have `source: "derived"` and `input_paths: ["/reference_points"]`. The EXIF heading test mode does not apply. `calibration` contains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `applied` | Boolean | `true`. Without reference points the object is `{ "applied": false }`. |
+| `solved` | String[] | Fitted orientation fields. |
+| `initial_orientation` | Object | The known starting angles, for comparison. |
+| `rms_error_px` | Number | Root mean square of the point errors. |
+| `points` | Object[] | In request order: `id`, `height_reference`, `elevation_m` (NHN), `dataset`, horizontal `distance_m`, `projected_px` (where the calibrated camera sees the map point) and `error_px`. |
+
+A small error shows that the points agree with each other, not that the result is correct. One point always fits exactly.
+
+**Failures.** `422 CALIBRATION_DEGENERATE` for a point within 2 m horizontally of the camera. `422 CALIBRATION_INCONSISTENT` when the RMS error exceeds the equivalent of 1.5 degrees; `errors` lists the remaining error of each point. Missing heights give `422 TERRAIN_NO_DATA` or `422 SURFACE_NO_DATA`, and service failures `503 TERRAIN_SERVICE_UNAVAILABLE` or `503 SURFACE_SERVICE_UNAVAILABLE`.
+
+**Warnings.** `CALIBRATION_UNCHECKED` (one point), `CALIBRATION_ROLL_ASSUMED`, `CALIBRATION_POINT_NEAR` (closer than 100 m), `CALIBRATION_HEIGHT_UNCERTAIN` (the DOM1 cells around a surface point differ by more than 2 m, as at roof edges and in trees) and `CALIBRATION_LARGE_HEADING_CHANGE` (more than 45 degrees from the starting heading).
 
 ## 7. Request example and browser submission
 
@@ -313,7 +329,7 @@ Return `200 OK` with `Cache-Control: no-store`. v0.1 returns the rendered image 
 | `camera_value_sources` | Object | JSON Pointer into `camera_used` → `{source, input_paths?, exif_tags?, xmp_tags?, dataset?}`. `source` is `override`, `exif`, or `derived`. Record each effective numeric camera value. Projected axes calculated from geographic or EXIF inputs use `derived` and identify the input fields and/or EXIF tags. An explicit projected axis retains `override`. Derived camera elevation carries `dataset: "nrw_dgm1"`. `input_paths` is an optional array of JSON Pointers into the submitted parameters; `exif_tags` and `xmp_tags` list the metadata fields used for the value. Derived intrinsics identify the supplied fields and/or tags used; image-centre defaults come from normalized raster dimensions and the stated pinhole model. Tag names only, never a full raw EXIF dump. Client provenance is supplementary, not a replacement for backend resolution provenance. |
 | `turbines` | TurbineResult[] | One result per requested turbine, in request order. |
 | `warnings` | Warning[] | Always present, possibly empty; no warning-as-success replacement for invalid required inputs. |
-| `calibration` | Object | `{ "applied": false }` in v0.1. |
+| `calibration` | Object | `{ "applied": false }`, or the [calibration result](#6-reference-point-calibration). |
 | `occlusion` | Object | Present when enabled. Contains `dataset: "nrw_dom1"`, effective `min_distance_m` and `elapsed_ms`. For GIFs, the time covers foreground mask computation only. |
 
 `TurbineResult` contains `id`, `label` (name or fallback), `status` (the submitted `operating` or `approved` string), `source` (submitted provenance), `base_elevation` (used `value_m`, `datum`, `source: "backend_model"` and `dataset: "nrw_dgm1"`), `outcome`, `style`, and optional `projected_hub_px: PixelPoint`. Outcomes are `drawn` (including partially masked and clipped turbines), `outside_frame`, `behind_camera`, and, with DOM1 enabled, `occluded` (the projected silhouette has no visible pixels). Projection coordinates can be outside image bounds. The projected hub is omitted if it is not projectable. Draw order is deterministic, with farther turbines first and ties by request order. Silhouette polygons are clipped to the near plane and image borders before perspective projection.
@@ -339,11 +355,11 @@ Use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html). Eac
 | 400 | `INVALID_MULTIPART`, `INVALID_JSON`, `DUPLICATE_PART`. |
 | 413 | `REQUEST_TOO_LARGE`, `IMAGE_TOO_LARGE`, `PIXEL_LIMIT_EXCEEDED`, `PARAMETERS_TOO_LARGE`, `TURBINE_LIMIT_EXCEEDED`. |
 | 415 | `UNSUPPORTED_IMAGE_TYPE` for an unsupported image signature, mismatched image media type, or animated PNG. A file with a matching JPEG/PNG signature that fails decoding returns `INVALID_IMAGE`. |
-| 422 | `VALIDATION_ERROR` (including missing/unsupported turbine status, unsupported source layer, or a status/layer mismatch), `CAMERA_PARAMETERS_UNRESOLVED`, `INVALID_IMAGE`, `TERRAIN_NO_DATA`, `IMAGE_DIMENSION_MISMATCH`, `IMAGE_NOT_NORMALIZED`, `UNSUPPORTED_VERTICAL_DATUM`, `UNSUPPORTED_API_VERSION`, `FEATURE_NOT_SUPPORTED`. |
+| 422 | `VALIDATION_ERROR` (including missing/unsupported turbine status, unsupported source layer, or a status/layer mismatch), `CAMERA_PARAMETERS_UNRESOLVED`, `INVALID_IMAGE`, `TERRAIN_NO_DATA`, `IMAGE_DIMENSION_MISMATCH`, `IMAGE_NOT_NORMALIZED`, `UNSUPPORTED_VERTICAL_DATUM`, `UNSUPPORTED_API_VERSION`, `CALIBRATION_DEGENERATE`, `CALIBRATION_INCONSISTENT`, `SURFACE_NO_DATA`. |
 | 500 | `INTERNAL_ERROR` for unexpected backend failures; no traceback or payload echo. |
-| 503 | `RENDER_CAPACITY_EXCEEDED`, `OUTPUT_LIMIT_EXCEEDED` or `TERRAIN_SERVICE_UNAVAILABLE`. |
+| 503 | `RENDER_CAPACITY_EXCEEDED`, `OUTPUT_LIMIT_EXCEEDED`, `TERRAIN_SERVICE_UNAVAILABLE` or `SURFACE_SERVICE_UNAVAILABLE`. |
 
-Check explicit version/reserved-feature/limit cases before generic schema validation so their codes stay predictable. Do not report JSON Schema's `maxItems: 0` error for a nonempty `reference_points` array as if calibration were merely malformed; report `FEATURE_NOT_SUPPORTED`. The renderer has no live WFS dependency once normalized records are submitted, so WFS retrieval errors belong to the source adapter.
+Check explicit version and limit cases before generic schema validation so their codes stay predictable. The renderer has no live WFS dependency once normalized records are submitted, so WFS retrieval errors belong to the source adapter.
 
 ```json
 {
