@@ -20,7 +20,7 @@ SUPPORTED_FORMATS = {
     "image/jpeg": ("JPEG", b"\xff\xd8"),
     "image/png": ("PNG", b"\x89PNG\r\n\x1a\n"),
 }
-MAX_DECODED_PIXELS = 24_000_000  # contract draft resource limit
+MAX_DECODED_PIXELS = 25_000_000  # covers 5712 x 4284 phone photos
 
 
 @dataclass(frozen=True)
