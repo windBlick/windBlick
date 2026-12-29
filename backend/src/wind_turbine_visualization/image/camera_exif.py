@@ -221,6 +221,7 @@ def _horizontal_fov(
     orientation: int,
     focal: ExifValue | None,
     sensor_width: ExifValue | None,
+    equivalent_includes_zoom: bool,
 ) -> ExifValue | None:
     if focal is not None and sensor_width is not None:
         return ExifValue(
@@ -244,8 +245,9 @@ def _horizontal_fov(
     horizontal_fraction = size[1 if orientation >= 5 else 0] / math.hypot(*size)
     frame_width_mm = math.hypot(36, 24) * horizontal_fraction
     zoom = _number(camera.get(TAG.DigitalZoomRatio))
-    if zoom is not None and zoom > 1:
-        # The 35 mm equivalent omits digital zoom. Zoom reduces the sampled width.
+    if zoom is not None and zoom > 1 and not equivalent_includes_zoom:
+        # By convention the 35 mm equivalent omits digital zoom, which reduces
+        # the sampled width. Apple already includes it.
         frame_width_mm /= zoom
         tags.append(TAG.DigitalZoomRatio.name)
     if orientation >= 5:
@@ -470,7 +472,14 @@ def read_camera_exif(
         focal_length_mm=focal,
         sensor_width_mm=width,
         sensor_height_mm=height,
-        horizontal_fov_deg=_horizontal_fov(camera, size, orientation, focal, width),
+        horizontal_fov_deg=_horizontal_fov(
+            camera,
+            size,
+            orientation,
+            focal,
+            width,
+            equivalent_includes_zoom=_text(exif.get(TAG.Make)) == "APPLE",
+        ),
         is_dji_drone=is_dji_drone,
         original_timestamp=(original_time, original_offset)
         if original_time and original_offset
