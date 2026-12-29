@@ -6,6 +6,10 @@ from io import BytesIO
 
 from pyproj.exceptions import ProjError
 
+from wind_turbine_visualization.api.calibration import (
+    OrientationCalibration,
+    calibration_warnings,
+)
 from wind_turbine_visualization.api.camera_resolution import (
     CAMERA_HEIGHT_ABOVE_GROUND_M,
     resolve_camera,
@@ -179,6 +183,11 @@ def render_visualization(
     with image.image, ExitStack() as resources:
         _check_image(parameters, image)
         terrain = DgmElevationLookup()
+        calibration = (
+            OrientationCalibration(parameters.reference_points, image, terrain)
+            if parameters.reference_points
+            else None
+        )
         camera = resolve_camera(
             parameters.camera,
             image,
@@ -189,6 +198,7 @@ def render_visualization(
                 path="/camera/position",
                 no_data_hint="Supply an explicit camera elevation in DHHN2016 NHN.",
             ),
+            solve_orientation=None if calibration is None else calibration.solve,
         )
         try:
             local_frame = LocalFrame(camera.position)
@@ -371,6 +381,8 @@ def render_visualization(
                 "vertical objects look upright.",
             }
         )
+    if calibration is not None:
+        warnings.extend(calibration_warnings(calibration))
     camera_used = camera.used
     camera_sources = camera.sources
     if heading_offset is not None:
@@ -494,7 +506,9 @@ def render_visualization(
         "camera_value_sources": camera_sources,
         "turbines": turbines,
         "warnings": warnings,
-        "calibration": {"applied": False},
+        "calibration": {"applied": False}
+        if calibration is None
+        else calibration.summary,
     }
     if occlusion_summary is not None:
         response["occlusion"] = occlusion_summary

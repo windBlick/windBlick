@@ -1010,7 +1010,7 @@ def _change(document: Parameters, path: str, value: Any) -> None:
     ("path", "value", "status", "code"),
     [
         ("api_version", "9.0", 422, "UNSUPPORTED_API_VERSION"),
-        ("reference_points", [{}], 422, "FEATURE_NOT_SUPPORTED"),
+        ("reference_points", [{}], 422, "VALIDATION_ERROR"),
         ("image", {"width_px": 30}, 422, "IMAGE_DIMENSION_MISMATCH"),
         ("camera/orientation/heading_deg", None, 422, "VALIDATION_ERROR"),
         ("camera/orientation/pitch_deg", "0", 422, "VALIDATION_ERROR"),
@@ -1233,3 +1233,167 @@ def test_render_capacity_is_released(
         slots.release()
         slots.release()
     assert client.post(URL, files=_parts(parameters)).status_code == 200
+
+
+def _reference_point(
+    point_id: str,
+    pixel: tuple[float, float],
+    east_m: float,
+    north_m: float,
+    height_reference: str = "ground",
+) -> dict[str, Any]:
+    """Describe a point by its offset from the fixture camera."""
+    return {
+        "id": point_id,
+        "image_point": {"x_px": pixel[0], "y_px": pixel[1]},
+        "map_position": {
+            "easting_m": 500_000 + east_m,
+            "northing_m": 5_761_000 + north_m,
+        },
+        "height_reference": height_reference,
+    }
+
+
+def _surface_heights(
+    monkeypatch: pytest.MonkeyPatch, height_m: float, *, step_m: float = 0
+) -> None:
+    @contextmanager
+    def window(_lookup, bounds):
+        west, south, east, north = bounds
+        with Image.new("F", (east - west, north - south), height_m) as raster:
+            raster.putpixel((0, 0), height_m - step_m)
+            yield SurfaceGrid(raster, west, north, -9999)
+
+    monkeypatch.setattr(DsmLookup, "window", window)
+
+
+# Seen with heading, pitch and roll 0 and fx 100: 10 m right of 100 m is 10 px,
+# and 10 m above the camera is 10 px up.
+GROUND_POINT = _reference_point("corner", (60, 50), 10, 100)
+ROOF_POINT = _reference_point("roof", (20, 40), -30, 100, "surface")
+
+
+def _calibration_request(parameters: Parameters, *points: dict[str, Any]) -> Parameters:
+    parameters["camera"].pop("orientation")
+    parameters["occlusion"] = {"enabled": False}
+    parameters["reference_points"] = list(points)
+    return parameters
+
+
+def test_one_reference_point_replaces_missing_orientation(
+    client: TestClient, parameters: Parameters
+) -> None:
+    request = _calibration_request(parameters, GROUND_POINT)
+    response = client.post(URL, files=_parts(request))
+
+    assert response.status_code == 200
+    result = response.json()
+    orientation = result["camera_used"]["orientation"]
+    assert orientation["heading_deg"] == pytest.approx(0, abs=1e-3)
+    assert orientation["pitch_deg"] == pytest.approx(0, abs=1e-3)
+    assert orientation["roll_deg"] == 0
+    assert result["camera_value_sources"]["/orientation/heading_deg"] == {
+        "source": "derived",
+        "input_paths": ["/reference_points"],
+    }
+    calibration = result["calibration"]
+    assert calibration["applied"]
+    assert calibration["solved"] == ["heading_deg", "pitch_deg"]
+    assert calibration["points"][0]["elevation_m"] == 75
+    assert calibration["points"][0]["dataset"] == "nrw_dgm1"
+    codes = {warning["code"] for warning in result["warnings"]}
+    assert {"CALIBRATION_UNCHECKED", "CALIBRATION_ROLL_ASSUMED"} <= codes
+
+
+@pytest.mark.parametrize("step_m", [0, 5])
+def test_ground_and_surface_points_correct_a_wrong_heading(
+    client: TestClient,
+    parameters: Parameters,
+    monkeypatch: pytest.MonkeyPatch,
+    step_m: float,
+) -> None:
+    _surface_heights(monkeypatch, 85, step_m=step_m)
+    request = _calibration_request(parameters, GROUND_POINT, ROOF_POINT)
+    request["camera"]["orientation"] = {"heading_deg": 8}
+    response = client.post(URL, files=_parts(request))
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["camera_used"]["orientation"]["heading_deg"] == pytest.approx(
+        0, abs=1e-3
+    )
+    calibration = result["calibration"]
+    assert calibration["solved"] == ["heading_deg", "pitch_deg", "roll_deg"]
+    assert calibration["initial_orientation"] == {"heading_deg": 8}
+    assert calibration["rms_error_px"] == pytest.approx(0, abs=1e-3)
+    assert calibration["points"][1]["elevation_m"] == 85
+    assert calibration["points"][1]["dataset"] == "nrw_dom1"
+    codes = {warning["code"] for warning in result["warnings"]}
+    assert ("CALIBRATION_HEIGHT_UNCERTAIN" in codes) == (step_m > 0)
+    assert "CALIBRATION_UNCHECKED" not in codes
+
+
+@pytest.mark.parametrize(
+    ("points", "code", "path"),
+    [
+        (
+            [GROUND_POINT, _reference_point("wrong", (5, 95), -30, 100)],
+            "CALIBRATION_INCONSISTENT",
+            "/reference_points/0",
+        ),
+        (
+            [_reference_point("outside", (101, 50), 10, 100)],
+            "VALIDATION_ERROR",
+            "/reference_points/0/image_point",
+        ),
+        (
+            [_reference_point("below", (50, 50), 0, 1)],
+            "CALIBRATION_DEGENERATE",
+            "/reference_points",
+        ),
+        (
+            [GROUND_POINT, GROUND_POINT],
+            "VALIDATION_ERROR",
+            "/reference_points/1/id",
+        ),
+    ],
+)
+def test_rejects_unusable_reference_points(
+    client: TestClient,
+    parameters: Parameters,
+    points: list[dict[str, Any]],
+    code: str,
+    path: str,
+) -> None:
+    request = _calibration_request(parameters, *points)
+    response = client.post(URL, files=_parts(request))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == code
+    assert response.json()["errors"][0]["path"] == path
+
+
+@pytest.mark.parametrize(
+    ("reason", "status", "code"),
+    [
+        ("no_data", 422, "SURFACE_NO_DATA"),
+        ("unavailable", 503, "SURFACE_SERVICE_UNAVAILABLE"),
+    ],
+)
+def test_reports_a_missing_surface_height(
+    client: TestClient,
+    parameters: Parameters,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+    status: int,
+    code: str,
+) -> None:
+    def window(*_):
+        raise DsmSkipped(reason)
+
+    monkeypatch.setattr(DsmLookup, "window", window)
+    request = _calibration_request(parameters, ROOF_POINT)
+    response = client.post(URL, files=_parts(request))
+
+    assert response.status_code == status
+    assert response.json()["code"] == code
